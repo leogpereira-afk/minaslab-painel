@@ -202,9 +202,13 @@ function ModalImprimir({ vm, lista, recorteAtivo, aoImprimir, aoFechar }) {
   const aprovadas = vm.todos.filter((c) => c.status === "aprovada");
   const abertas = vm.todos.filter((c) => !FINAL.has(c.status));
   const [o, setO] = useState(aprovadas.length ? "aprovadas" : "abertas");
+  // Uma opção por situação, na ordem do fluxo (Ana, 30/11/2026: "põe separado por status").
+  const so = (status) => vm.todos.filter((c) => c.status === status);
   const opcoes = [
+    ["paraAprovar", "Só as que esperam aprovação", so("solicitada")],
     ["aprovadas", "Só as aprovadas — para comprar", aprovadas],
-    ["paraAprovar", "Só as que esperam aprovação", vm.todos.filter((c) => c.status === "solicitada")],
+    ["cotando", "Só as em cotação", so("cotando")],
+    ["comprada", "Só as compradas — aguardando chegar", so("comprada")],
     ["abertas", "Tudo em aberto (solicitadas, aprovadas, em cotação e compradas)", abertas],
     ["tela", recorteAtivo ? "O que está na tela agora (com o filtro)" : "O que está na tela agora", lista],
   ];
