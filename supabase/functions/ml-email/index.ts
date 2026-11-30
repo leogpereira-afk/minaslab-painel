@@ -14,7 +14,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
-  SERVIDORES, ErroEmail, comImap, listarPastas, listarMensagens, lerMensagem, lerConversa, marcarPastaInteira, baixarAnexo, agir, smtp,
+  SERVIDORES, ErroEmail, comImap, listarPastas, listarMensagens, lerMensagem, lerConversa, marcarPastaInteira, criarPasta, renomearPasta, apagarPasta, ErroPasta, baixarAnexo, agir, smtp,
   guardarEnviado, marcarRespondida, anexosDoOriginal, naoLidasEntrada, type Credencial, type AcaoMensagem,
 } from "../_shared/email-cliente.ts";
 import { nomeCurtoPessoa, cargoFormatado, deBase64, paraBase64, emailValido, lerEnderecos, montarMensagem, textoDeHtml } from "../_shared/email-texto.mjs";
@@ -252,6 +252,20 @@ Deno.serve(async (req) => {
       if (!uid || !Number.isInteger(indice) || indice < 0) return json({ erro: "Anexo inválido." }, 400);
       const a = await comImap(await credencial(c), (imap) => baixarAnexo(imap, pasta(), uid, indice));
       return json({ ok: true, anexo: a });
+    }
+
+    if (acao === "criarPasta" || acao === "renomearPasta" || acao === "apagarPasta") {
+      const c = await pegarConta(body.conta);
+      try {
+        const r = await comImap(await credencial(c), (imap) =>
+          acao === "criarPasta" ? criarPasta(imap, body.pai ? txt(body.pai, 500) : null, txt(body.nome, 200))
+          : acao === "renomearPasta" ? renomearPasta(imap, pasta(), txt(body.nome, 200))
+          : apagarPasta(imap, pasta()));
+        return json({ ok: true, ...r });
+      } catch (e) {
+        if (e instanceof ErroPasta) return json({ ok: false, erro: e.message }, 400);
+        throw e;
+      }
     }
 
     if (acao === "marcarPasta") {

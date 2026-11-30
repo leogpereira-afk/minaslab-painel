@@ -151,6 +151,49 @@ export function tipoDaPasta(nome, flags = []) {
 const ORDEM_TIPO = { entrada: 0, estrela: 1, enviados: 2, rascunhos: 3, arquivo: 4, todos: 5, spam: 6, lixeira: 7 };
 const ROTULO_TIPO = { entrada: "Caixa de entrada", estrela: "Com estrela", enviados: "Enviados", rascunhos: "Rascunhos", arquivo: "Arquivo", todos: "Todos os e-mails", spam: "Spam", lixeira: "Lixeira" };
 
+// ---------------------------------------------------------------- criar / renomear pasta
+// Nome IMAP de uma pasta nova (ou renomeada). `pastas` = organizarPastas(). Na Hostinger as
+// pastas do usuário ficam dentro de "INBOX." (INBOX.Acelen); no Gmail ficam na raiz.
+export function validarNomePasta(nome, delim) {
+  const n = String(nome ?? "").replace(/\s+/g, " ").trim();
+  if (!n) return { erro: "Dê um nome para a pasta." };
+  if (n.length > 60) return { erro: "Nome muito longo (máximo 60 letras)." };
+  if ((delim && n.includes(delim)) || n.includes("/") || /[*%"\\]/.test(n) || n.startsWith("[")) {
+    return { erro: `O nome não pode ter ${delim === "." ? 'ponto (".") nem ' : ""}os caracteres / * % " \\ [` };
+  }
+  return { nome: n };
+}
+export function prefixoRaiz(pastas) {
+  const entrada = pastas.find((p) => p.tipo === "entrada") || { id: "INBOX", delim: "." };
+  const delim = entrada.delim || pastas.find((p) => p.delim)?.delim || ".";
+  const dentro = `${entrada.id}${delim}`.toLowerCase();
+  const usam = pastas.some((p) => p.id !== entrada.id && p.id.toLowerCase().startsWith(dentro));
+  return { prefixo: usam ? `${entrada.id}${delim}` : "", delim };
+}
+export function nomeDaNovaPasta(pastas, paiId, nome) {
+  const pai = paiId ? pastas.find((p) => p.id === paiId) : null;
+  if (paiId && !pai) return { erro: "A pasta-mãe não existe mais. Atualize a lista." };
+  const { prefixo, delim: d0 } = prefixoRaiz(pastas);
+  const delim = pai?.delim || d0;
+  const v = validarNomePasta(nome, delim);
+  if (v.erro) return v;
+  const id = (pai ? `${pai.id}${delim}` : prefixo) + pastaCodificar(v.nome);
+  if (pastas.some((p) => p.id.toLowerCase() === id.toLowerCase())) return { erro: `Já existe a pasta "${v.nome}" aí.` };
+  return { id, nome: v.nome };
+}
+export function nomeRenomeado(pastas, id, nome) {
+  const p = pastas.find((x) => x.id === id);
+  if (!p) return { erro: "A pasta não existe mais. Atualize a lista." };
+  if (p.tipo || /^inbox$/i.test(id)) return { erro: "Pastas do sistema não podem ser renomeadas." };
+  const delim = p.delim || prefixoRaiz(pastas).delim;
+  const v = validarNomePasta(nome, delim);
+  if (v.erro) return v;
+  const i = delim ? id.lastIndexOf(delim) : -1;
+  const novo = (i >= 0 ? id.slice(0, i + 1) : "") + pastaCodificar(v.nome);
+  if (novo !== id && pastas.some((x) => x.id.toLowerCase() === novo.toLowerCase())) return { erro: `Já existe a pasta "${v.nome}" aí.` };
+  return { id: novo, nome: v.nome };
+}
+
 // Lista do LIST → pastas para a tela (sistema primeiro, depois as do usuário em ordem alfabética).
 export function organizarPastas(itens) {
   const usados = new Set();

@@ -6,11 +6,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clsx } from "clsx";
 import {
   Archive, ArrowLeft, Bold, ChevronDown, ChevronLeft, ChevronRight, Columns2, Download, FileText, Folder, Folders, Forward, Inbox, Italic, Link2, List, Loader2, Mail,
-  MailOpen, Paperclip, Pencil, Plus, RefreshCw, Reply, ReplyAll, Rows3, Search, Send, Settings2, ShieldAlert, Star, Trash2, Underline, X,
+  MailOpen, MoreHorizontal, Paperclip, Pencil, Plus, RefreshCw, Reply, ReplyAll, Rows3, Search, Send, Settings2, ShieldAlert, Star, Trash2, Underline, X,
 } from "lucide-react";
 import { Aviso, CarregandoModulo, ErroModulo, Modal } from "../components/ui.jsx";
 import {
-  iniciarEmail, salvarCaixa, removerCaixa, lerPastas, listarEmails, abrirEmail, conversaEmail, baixarAnexoEmail, marcarPastaEmail, agirEmail, enviarEmail,
+  iniciarEmail, salvarCaixa, removerCaixa, lerPastas, listarEmails, abrirEmail, conversaEmail, baixarAnexoEmail, marcarPastaEmail, criarPastaEmail, renomearPastaEmail, apagarPastaEmail, agirEmail, enviarEmail,
 } from "../services/email.js";
 import { assinaturaHtml, citacaoHtml } from "../lib/emailAssinatura.js";
 import { emailMudou } from "../lib/emailContador.js";
@@ -86,6 +86,7 @@ export default function Email() {
   const [marcados, setMarcados] = useState(() => new Set());
   // Gmail: com a página toda marcada, dá para estender a seleção à pasta inteira (só lida/não lida).
   const [pastaToda, setPastaToda] = useState(false);
+  const [gerPasta, setGerPasta] = useState(null); // { modo: "criar" | "renomear", pai?, pasta? }
   const [escrita, setEscrita] = useState(null);
   const [caixaForm, setCaixaForm] = useState(null);
   const [ocupado, setOcupado] = useState(false);
@@ -295,6 +296,33 @@ export default function Email() {
   ];
   const abrirPasta = (id) => { setPastaId(id); setPagina(1); setSel(null); setAberta(null); setMarcados(new Set()); };
 
+  // ---- criar / renomear / excluir pasta
+  async function salvarPasta({ modo, pai, pasta: alvo }, nome) {
+    if (modo === "criar") {
+      const r = await criarPastaEmail(conta.id, pai || null, nome);
+      const daMae = arvore.find((x) => x.id === pai);
+      if (daMae) setAbertas((a) => new Set([...a, daMae.chave]));
+      await carregarPastas(true);
+      setAviso({ tipo: "ok", texto: `Pasta "${nome.trim()}" criada.` });
+      return r;
+    }
+    const r = await renomearPastaEmail(conta.id, alvo.id, nome);
+    // Se a pasta aberta era essa (ou uma subpasta dela), segue para o nome novo.
+    if (pastaId === alvo.id || (alvo.delim && pastaId.startsWith(alvo.id + alvo.delim))) setPastaId(r.id + pastaId.slice(alvo.id.length));
+    await carregarPastas(true);
+    setAviso({ tipo: "ok", texto: `Pasta renomeada para "${nome.trim()}".` });
+    return r;
+  }
+  async function excluirPasta(p) {
+    if (!window.confirm(`Excluir a pasta "${p.caminho || p.nome}"?\n\nSó dá para excluir pasta vazia e sem subpastas — nenhum e-mail é apagado.`)) return;
+    try {
+      await apagarPastaEmail(conta.id, p.id);
+      if (pastaId === p.id) abrirPasta(pastasSistema.find((x) => x.tipo === "entrada")?.id || "INBOX");
+      await carregarPastas(true);
+      setAviso({ tipo: "ok", texto: `Pasta "${p.nome}" excluída.` });
+    } catch (e) { erroMsg(e); }
+  }
+
   return (
     <div className="email-app flex h-[calc(100dvh-6rem)] min-h-[520px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:h-[calc(100dvh-5.25rem)]">
       <Aviso aviso={aviso} aoFechar={() => setAviso(null)} />
@@ -344,11 +372,16 @@ export default function Email() {
               </button>
             );
           })}
-          {arvore.length > 0 && <p className="mb-1 mt-3 px-2 text-[10px] font-semibold tracking-[0.16em] text-slate-400">PASTAS</p>}
+          <div className="mb-1 mt-3 flex items-center justify-between px-2">
+            <p className="text-[10px] font-semibold tracking-[0.16em] text-slate-400">PASTAS</p>
+            <button type="button" onClick={() => setGerPasta({ modo: "criar", pai: null })} title="Nova pasta" aria-label="Nova pasta"
+              className="grid h-6 w-6 place-items-center rounded text-slate-400 hover:bg-white hover:text-slate-700"><Plus size={15} aria-hidden="true" /></button>
+          </div>
           <ul role="tree" aria-label="Suas pastas" className="flex flex-col gap-0.5">
             {pastasVisiveis(arvore, abertas).map((p) => (
               <ItemArvore key={p.chave} p={p} aberta={abertas.has(p.chave)} atual={p.id && p.id === pastaId}
-                aoAlternar={() => alternarPasta(p.chave)} aoAbrir={() => (p.virtual ? alternarPasta(p.chave) : abrirPasta(p.id))} />
+                aoAlternar={() => alternarPasta(p.chave)} aoAbrir={() => (p.virtual ? alternarPasta(p.chave) : abrirPasta(p.id))}
+                aoMenu={(o) => (o === "sub" ? setGerPasta({ modo: "criar", pai: p.id }) : o === "renomear" ? setGerPasta({ modo: "renomear", pasta: p }) : excluirPasta(p))} />
             ))}
           </ul>
           <p className="mb-1 mt-4 px-2 text-[10px] font-semibold tracking-[0.16em] text-slate-400">MINHAS CAIXAS</p>
@@ -461,6 +494,7 @@ export default function Email() {
       </div>
 
       <VisualizarAnexo previa={previa} aoFechar={() => setPrevia(null)} />
+      <JanelaPasta estado={gerPasta} arvore={arvore} aoFechar={() => setGerPasta(null)} aoSalvar={salvarPasta} />
       <Escrever estado={escrita} contas={contas} assinaturaDe={assinaturaDe} aoFechar={() => setEscrita(null)}
         aoEnviado={() => { setEscrita(null); setAviso({ tipo: "ok", texto: "E-mail enviado. A cópia fica em Enviados." }); atualizarTudo(); }} />
       <FormCaixa aberto={!!caixaForm} inicial={caixaForm} ini={ini} aoFechar={() => setCaixaForm(null)}
@@ -496,7 +530,7 @@ const recuo = (nivel) => "\u00a0\u00a0\u00a0\u00a0".repeat(nivel);
 
 // Uma linha da árvore de pastas: setinha (abre/fecha) + pasta. Fechada, mostra as não lidas
 // das subpastas somadas, para nada ficar escondido.
-function ItemArvore({ p, aberta, atual, aoAlternar, aoAbrir }) {
+function ItemArvore({ p, aberta, atual, aoAlternar, aoAbrir, aoMenu }) {
   const naoLidas = p.temFilhos && !aberta ? p.naoLidasTotal : p.naoLidas || 0;
   const Ic = p.temFilhos ? Folders : Folder;
   return (
@@ -515,8 +549,65 @@ function ItemArvore({ p, aberta, atual, aoAlternar, aoAbrir }) {
           <span className="min-w-0 flex-1 truncate">{p.nome}</span>
           {naoLidas > 0 && <span className="rounded-full px-1.5 text-[11px] font-semibold text-slate-500">{naoLidas}</span>}
         </button>
+        {!p.virtual && (
+          <label className="relative mr-1 grid h-7 w-6 shrink-0 place-items-center rounded text-slate-400 opacity-0 hover:bg-slate-100 hover:text-slate-700 focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100" title="Opções da pasta">
+            <MoreHorizontal size={15} aria-hidden="true" />
+            <select className="absolute inset-0 cursor-pointer opacity-0" aria-label={`Opções da pasta ${p.nome}`} value="" onChange={(e) => e.target.value && aoMenu(e.target.value)}>
+              <option value="">{p.nome}</option>
+              <option value="sub">Nova subpasta</option>
+              <option value="renomear">Renomear</option>
+              <option value="excluir">Excluir</option>
+            </select>
+          </label>
+        )}
       </div>
     </li>
+  );
+}
+
+// Janela de criar / renomear pasta. "Dentro de" escolhe a pasta-mãe (subpasta).
+function JanelaPasta({ estado, arvore, aoFechar, aoSalvar }) {
+  const [nome, setNome] = useState("");
+  const [pai, setPai] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState("");
+  useEffect(() => {
+    if (!estado) return;
+    setNome(estado.modo === "renomear" ? estado.pasta.nome : ""); setPai(estado.pai || ""); setErro(""); setSalvando(false);
+  }, [estado]);
+  const criar = estado?.modo === "criar";
+  async function salvar(e) {
+    e.preventDefault();
+    if (!nome.trim()) return setErro("Dê um nome para a pasta.");
+    setSalvando(true); setErro("");
+    try { await aoSalvar({ ...estado, pai: pai || null }, nome); aoFechar(); }
+    catch (er) { setErro(er.message); } finally { setSalvando(false); }
+  }
+  return (
+    <Modal titulo={criar ? "Nova pasta" : `Renomear "${estado?.pasta?.nome || ""}"`} aberto={!!estado} aoFechar={aoFechar}>
+      <form onSubmit={salvar} className="flex flex-col gap-3">
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium text-slate-700">Nome</span>
+          <input className="input" autoFocus maxLength={60} value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Fornecedores" />
+        </label>
+        {criar && (
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="font-medium text-slate-700">Dentro de</span>
+            <select className="input" value={pai} onChange={(e) => setPai(e.target.value)}>
+              <option value="">(nenhuma — pasta principal)</option>
+              {arvore.filter((p) => !p.virtual).map((p) => <option key={p.chave} value={p.id}>{recuo(p.nivel)}{p.nome}</option>)}
+            </select>
+          </label>
+        )}
+        {erro && <p className="rounded-lg bg-bad-50 p-2 text-xs text-bad-700">{erro}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-outline h-9 px-3 text-sm" onClick={aoFechar}>Cancelar</button>
+          <button type="submit" className="btn-primary h-9 px-3 text-sm" disabled={salvando}>
+            {salvando && <Loader2 size={14} className="animate-spin" aria-hidden="true" />} {criar ? "Criar pasta" : "Renomear"}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
