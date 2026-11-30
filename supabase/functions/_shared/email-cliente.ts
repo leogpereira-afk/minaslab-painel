@@ -4,7 +4,7 @@
 import PostalMime from "https://esm.sh/postal-mime@2.4.4";
 import {
   aspas, conjuntoUids, deBase64, lerLinhaFetch, lerLinhaList, lerLinhaStatus, lerSearch, limparHtml,
-  htmlDeTexto, organizarPastas, assuntoBase, mesmaConversa, textoDeHtml, lerCabecalhos, idsDeCabecalho, ligadasPorResposta, pastaDecodificar, paraBase64, resumoDaMensagem, lerEnderecos, dataIso,
+  htmlDeTexto, organizarPastas, assuntoBase, mesmaConversa, textoDeHtml, lerCabecalhos, idsDeCabecalho, ligadasPorResposta, pastaDecodificar, paraBase64, nomeDaNovaPasta, nomeRenomeado, resumoDaMensagem, lerEnderecos, dataIso,
 } from "./email-texto.mjs";
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -183,6 +183,46 @@ export async function listarPastas(imap: Imap, comContagem = true) {
     }
   }
   return pastas;
+}
+
+// ---------------------------------------------------------------- gerenciar pastas
+class ErroPasta extends Error {}
+export { ErroPasta };
+export async function criarPasta(imap: Imap, paiId: string | null, nome: string) {
+  const pastas = await listarPastas(imap, false);
+  const r = nomeDaNovaPasta(pastas, paiId, nome);
+  if (r.erro) throw new ErroPasta(r.erro);
+  const c = await imap.cmd("CREATE ", ...nomeCmd(r.id));
+  if (!c.ok) throw new ErroPasta(`O servidor não criou a pasta: ${c.status.replace(/^(NO|BAD)\s*/i, "") || "recusado"}.`);
+  await imap.cmd("SUBSCRIBE ", ...nomeCmd(r.id)); // para aparecer também no webmail
+  return { id: r.id };
+}
+export async function renomearPasta(imap: Imap, id: string, nome: string) {
+  const pastas = await listarPastas(imap, false);
+  const r = nomeRenomeado(pastas, id, nome);
+  if (r.erro) throw new ErroPasta(r.erro);
+  if (r.id === id) return { id };
+  const c = await imap.cmd("RENAME ", ...nomeCmd(id), " ", ...nomeCmd(r.id));
+  if (!c.ok) throw new ErroPasta(`O servidor não renomeou a pasta: ${c.status.replace(/^(NO|BAD)\s*/i, "") || "recusado"}.`);
+  await imap.cmd("UNSUBSCRIBE ", ...nomeCmd(id));
+  await imap.cmd("SUBSCRIBE ", ...nomeCmd(r.id));
+  return { id: r.id };
+}
+// Só apaga pasta vazia e sem subpastas: nunca some e-mail junto.
+export async function apagarPasta(imap: Imap, id: string) {
+  const pastas = await listarPastas(imap, false);
+  const p = pastas.find((x) => x.id === id);
+  if (!p) throw new ErroPasta("A pasta não existe mais. Atualize a lista.");
+  if (p.tipo || /^inbox$/i.test(id)) throw new ErroPasta("Pastas do sistema não podem ser excluídas.");
+  if (p.delim && pastas.some((x) => x.id.toLowerCase().startsWith(`${id}${p.delim}`.toLowerCase()))) throw new ErroPasta("Essa pasta tem subpastas. Exclua ou mova as subpastas antes.");
+  const s = await imap.cmd("STATUS ", ...nomeCmd(id), " (MESSAGES)");
+  const st = s.ok ? s.linhas.map((l) => lerLinhaStatus(l, s.literais)).find(Boolean) : null;
+  if (!st) throw new ErroPasta("Não consegui conferir se a pasta está vazia.");
+  if (st.total > 0) throw new ErroPasta(`A pasta ainda tem ${st.total} ${st.total === 1 ? "e-mail" : "e-mails"}. Mova ou exclua os e-mails antes de excluir a pasta.`);
+  const c = await imap.cmd("DELETE ", ...nomeCmd(id));
+  if (!c.ok) throw new ErroPasta(`O servidor não excluiu a pasta: ${c.status.replace(/^(NO|BAD)\s*/i, "") || "recusado"}.`);
+  await imap.cmd("UNSUBSCRIBE ", ...nomeCmd(id));
+  return { ok: true };
 }
 
 // Só o número de não lidas da Caixa de entrada (para a bolinha do menu).

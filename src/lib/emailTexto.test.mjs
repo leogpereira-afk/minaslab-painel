@@ -134,3 +134,23 @@ test("assinatura: nome curto e cargo padronizado", async () => {
   assert.equal(cargoFormatado("Analista II"), "Analista II");
   assert.equal(cargoFormatado(""), "");
 });
+
+test("pastas: nome IMAP da pasta nova / renomeada", async () => {
+  const { organizarPastas, lerLinhaList, nomeDaNovaPasta, nomeRenomeado } = await import("../../supabase/functions/_shared/email-texto.mjs");
+  const h = organizarPastas([
+    '* LIST (\\HasChildren) "." "INBOX"', '* LIST (\\Sent) "." "INBOX.Sent"',
+    '* LIST (\\HasChildren) "." "INBOX.Boletos e NF 2025"', '* LIST () "." "INBOX.Boletos e NF 2025.Abril"',
+  ].map((l) => lerLinhaList(l)));
+  assert.deepEqual(nomeDaNovaPasta(h, null, "  Clientes  "), { id: "INBOX.Clientes", nome: "Clientes" });
+  assert.equal(nomeDaNovaPasta(h, "INBOX.Boletos e NF 2025", "Maio").id, "INBOX.Boletos e NF 2025.Maio");
+  assert.equal(nomeDaNovaPasta(h, null, "Licitação").id, "INBOX.Licita&AOcA4w-o");
+  assert.match(nomeDaNovaPasta(h, "INBOX.Boletos e NF 2025", "abril").erro, /Já existe/);
+  assert.match(nomeDaNovaPasta(h, null, "NF.2025").erro, /ponto/);
+  assert.match(nomeDaNovaPasta(h, null, " ").erro, /nome/);
+  assert.deepEqual(nomeRenomeado(h, "INBOX.Boletos e NF 2025.Abril", "Abril 2025"), { id: "INBOX.Boletos e NF 2025.Abril 2025", nome: "Abril 2025" });
+  assert.match(nomeRenomeado(h, "INBOX.Sent", "X").erro, /sistema/);
+
+  const g = organizarPastas(['* LIST () "/" "INBOX"', '* LIST (\\Sent) "/" "[Gmail]/E-mails enviados"', '* LIST () "/" "Clientes"'].map((l) => lerLinhaList(l)));
+  assert.equal(nomeDaNovaPasta(g, null, "Fornecedores").id, "Fornecedores");
+  assert.equal(nomeDaNovaPasta(g, "Clientes", "Vale S.A.").id, "Clientes/Vale S.A.");
+});
