@@ -1,3 +1,4 @@
+import { limparNomeCliente } from "../_shared/nome-cliente.mjs";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import * as XLSX from "npm:xlsx@0.18.5";
 
@@ -77,7 +78,7 @@ Deno.serve(async req=>{
 
   let inseridos=0,atualizados=0,semEmpresa=0,reativados=0,conflitosRecuperados=0,preservadosFaturados=0,notasCorrigidas=0,datasEmissaoImportadas=0;
   await emLotes([...unicos.entries()],async([ok,r])=>{
-   const f=txt(get(r,"fatura")),d=doc(get(r,"cnpj cpf")),nome=txt(get(r,"cliente"))||"Cliente não informado",ex=porOS.get(ok),ref=rm.get(ok),emissaoPlanilha=dt(get(r,"data de emissao da nota","data de emissao","emissao"));
+   const f=txt(get(r,"fatura")),d=doc(get(r,"cnpj cpf")),nome=limparNomeCliente(get(r,"cliente"))||"Cliente não informado",ex=porOS.get(ok),ref=rm.get(ok),emissaoPlanilha=dt(get(r,"data de emissao da nota","data de emissao","emissao"));
    if(ex&&estaFaturado(ex)){if(emissaoPlanilha&&!ex.data_emissao){const patchEmissao={data_emissao:emissaoPlanilha,updated_at:now(),updated_by:usuario};const{error}=await sb.from("servicos_gerados").update(patchEmissao).eq("id",ex.id);if(error)throw error;datasEmissaoImportadas++;atualizados++;porOS.set(ok,{...ex,...patchEmissao})}else preservadosFaturados++;return}
    if(ex&&temNotaFiscal(ex)){const patchNota:any={status_faturamento:"FATURADO",updated_at:now(),updated_by:usuario};if(emissaoPlanilha&&!ex.data_emissao){patchNota.data_emissao=emissaoPlanilha;datasEmissaoImportadas++}const{error}=await sb.from("servicos_gerados").update(patchNota).eq("id",ex.id);if(error)throw error;notasCorrigidas++;atualizados++;porOS.set(ok,{...ex,...patchNota});return}
    const empresaTexto=txt(get(r,"empresa")),empresaChave=key(empresaTexto);let empresaPlanilha:string|null=null;
