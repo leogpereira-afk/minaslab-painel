@@ -290,6 +290,7 @@ export async function lerMensagem(imap: Imap, pasta: string, uid: number, marcar
     de: listaEnd(m.from)[0] || { nome: "", email: "" },
     para: listaEnd(m.to),
     cc: listaEnd(m.cc),
+    cco: listaEnd(m.bcc), // só aparece em cópia enviada que guardou o Bcc
     responderPara: listaEnd(m.replyTo),
     data: m.date ? dataIso(m.date) : null,
     messageId: m.messageId || null,
