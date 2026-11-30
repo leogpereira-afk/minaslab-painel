@@ -838,6 +838,7 @@ function PaginasPdf({ bytes }) {
 // Uma mensagem por inteiro: quem mandou, para quem, quando, corpo e anexos.
 function CorpoCompleto({ m, aoBaixar, aoVer, aoRecolher, aoResponder }) {
   const [baixando, setBaixando] = useState(null);
+  const [detalhes, setDetalhes] = useState(false);
   const data = m.data ? new Date(m.data).toLocaleString("pt-BR", { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
   return (
     <>
@@ -845,10 +846,27 @@ function CorpoCompleto({ m, aoBaixar, aoVer, aoRecolher, aoResponder }) {
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand-ink font-semibold text-white">{inicial(m.de)}</span>
         <div className="min-w-0 flex-1 text-sm">
           <div className="truncate"><b className="text-slate-800">{nomeOuEmail(m.de)}</b> {m.de?.nome && <span className="text-slate-400">&lt;{m.de.email}&gt;</span>}</div>
-          <div className="truncate text-xs text-slate-500">Para: {listaTexto(m.para) || "—"}{m.cc?.length ? ` · Cc: ${listaTexto(m.cc)}` : ""}</div>
+          {/* Como no webmail: a setinha mostra todos os destinatários sem recolher a mensagem. */}
+          <button type="button" onClick={(e) => { e.stopPropagation(); setDetalhes((d) => !d); }} aria-expanded={detalhes}
+            title={detalhes ? "Esconder detalhes" : "Ver todos os destinatários"}
+            className="flex max-w-full items-center gap-1 rounded text-left text-xs text-slate-500 hover:text-slate-800">
+            <span className="truncate">Para: {(m.para || []).map(nomeOuEmail).join(", ") || "—"}{m.cc?.length ? ` · Cc: ${m.cc.map(nomeOuEmail).join(", ")}` : ""}</span>
+            <ChevronDown size={14} className={clsx("shrink-0 transition-transform", detalhes && "rotate-180")} aria-hidden="true" />
+          </button>
         </div>
         <span className="shrink-0 text-xs text-slate-400">{data}</span>
       </div>
+      {detalhes && (
+        <dl className="mt-2 grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 rounded-lg bg-slate-50 p-3 text-xs" onClick={(e) => e.stopPropagation()}>
+          <dt className="text-slate-500">De:</dt><dd className="break-words text-slate-800">{listaTexto([m.de].filter((x) => x?.email))}</dd>
+          <dt className="text-slate-500">Para:</dt><dd className="break-words text-slate-800">{listaTexto(m.para) || "—"}</dd>
+          {m.cc?.length > 0 && <><dt className="text-slate-500">Cc:</dt><dd className="break-words text-slate-800">{listaTexto(m.cc)}</dd></>}
+          {m.cco?.length > 0 && <><dt className="text-slate-500">Cco:</dt><dd className="break-words text-slate-800">{listaTexto(m.cco)}</dd></>}
+          {m.responderPara?.length > 0 && listaTexto(m.responderPara) !== listaTexto([m.de]) && <><dt className="text-slate-500">Responder para:</dt><dd className="break-words text-slate-800">{listaTexto(m.responderPara)}</dd></>}
+          <dt className="text-slate-500">Data:</dt><dd className="text-slate-800">{m.data ? new Date(m.data).toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" }) : "—"}</dd>
+          <dt className="text-slate-500">Assunto:</dt><dd className="break-words text-slate-800">{m.assunto || "(sem assunto)"}</dd>
+        </dl>
+      )}
       <div className="py-3"><CorpoMensagem html={m.html} /></div>
       {m.anexos?.length > 0 && (
         <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
