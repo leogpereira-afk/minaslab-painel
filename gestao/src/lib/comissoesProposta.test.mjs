@@ -204,7 +204,8 @@ test("comissão limitada ao valor da proposta: OS com nota primeiro, depois as p
   const ex = extratoColaborador(c, { dono: donosDasPropostas([c], [], props), propsPorNumero: new Map(props.map((p) => [p.numero, p])), osPorProposta: new Map([["9/2026", lista]]), pagos: pagosPorProposta([]), planilha: [] });
   assert.equal(ex.linhas[0].gerada, 150);
   assert.equal(ex.linhas[0].excedente, 5000);
-  assert.ok(conferencia([{ c, ex }], "2026-12-01").some((x) => x.tipo === "acimaProposta"));
+  // Acima do valor é a regra (comissão uma única vez por proposta), não um erro de dado.
+  assert.ok(!conferencia([{ c, ex }], "2026-12-01").some((x) => x.tipo === "acimaProposta"));
 });
 
 test("centavos de arredondamento não contam como excedente", async () => {
