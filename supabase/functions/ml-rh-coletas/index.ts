@@ -11,11 +11,14 @@
 // verify_jwt = false de propósito: o preflight CORS chega sem token e o crachá
 // é conferido aqui dentro.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { ENDERECO_MINASLAB, enderecoDaFicha, kmDaRota } from "../_shared/km-endereco.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const JWT_SECRET = Deno.env.get("ML_JWT_SECRET") ?? "";
 const SIS = "minaslab";
+// Chave do Google Maps (Routes API), em Supabase → Edge Functions → Secrets.
+const MAPS_KEY = Deno.env.get("GOOGLE_MAPS_KEY") ?? "";
 const sb = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
 const CORS = {
@@ -59,6 +62,29 @@ function janelaDoMes(competencia: string) {
   return { de: de.toISOString(), ate: ate.toISOString() };
 }
 
+async function rota(origem: string, destino: string) {
+  const r = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": MAPS_KEY, "X-Goog-FieldMask": "routes.distanceMeters" },
+    body: JSON.stringify({ origin: { address: origem }, destination: { address: destino }, travelMode: "DRIVE", languageCode: "pt-BR", regionCode: "BR" }),
+  });
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(`Google Maps: ${j?.error?.message || r.status}`);
+  return kmDaRota(j);
+}
+
+/** Km da casa (endereço da ficha) até a MinasLab, ida e volta. Só sugere; não grava nada. */
+async function kmAteMinasLab(pessoaId: string) {
+  if (!MAPS_KEY) return { erro: "Falta a chave do Google Maps (GOOGLE_MAPS_KEY) no Supabase." };
+  const { data } = await sb.from("ml_registros").select("registro").eq("colecao", "rh_pessoas").eq("id", pessoaId).eq("apagado", false).maybeSingle();
+  if (!data) return { erro: "Ficha não encontrada." };
+  const casa = enderecoDaFicha(data.registro ?? {});
+  if (!casa) return { erro: "A ficha não tem endereço. Preencha em RH → Pessoas." };
+  const [kmIda, kmVolta] = await Promise.all([rota(casa, ENDERECO_MINASLAB), rota(ENDERECO_MINASLAB, casa)]);
+  if (kmIda === null || kmVolta === null) return { erro: `O mapa não achou rota para: ${casa}` };
+  return { kmIda, kmVolta, endereco: casa };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
@@ -73,6 +99,7 @@ Deno.serve(async (req) => {
     if (cracha.papel !== "direcao" && !liberado) return resp({ erro: "Estas informações são só da direção.", semPermissao: true }, 403);
 
     const body = await req.json().catch(() => ({}));
+    if (body.action === "kmAteMinasLab") return resp(await kmAteMinasLab(String(body.pessoaId ?? "")));
     if (body.action !== "comissaoColetas") return resp({ erro: "Ação desconhecida." }, 400);
     const competencia = String(body.competencia ?? "");
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(competencia)) return resp({ erro: "Competência inválida (AAAA-MM)." }, 400);
