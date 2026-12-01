@@ -83,6 +83,10 @@ export function lerRelatorioFolha(linhas) {
       if (!c.length) continue;
       // "0001 | - | Horas Normais" (ou "0001 - Horas Normais" numa célula só)
       const cab = c.join(" ").match(/^(\d{4})\s*-\s*(.+)$/);
+      // Cabeçalho de página nova ("0423 - M Lab Servicos Ltda Pág.: 2") não é evento:
+      // o evento da página anterior (ex.: INSS) continua. Antes virava um "provento"
+      // com o nome da empresa e a soma não fechava (01/12/2026).
+      if (cab && (/p[aá]g\.?\s*:?\s*\d/i.test(cab[2]) || (empresa.codigo && cab[1] === empresa.codigo && normalizar(cab[2]).startsWith(normalizar(empresa.nome))))) continue;
       if (cab && !ehLinhaColaborador(c)) {
         evento = { codigo: cab[1], descricao: cab[2].trim(), tipo: classificarEvento(cab[1], cab[2]) };
         continue;
