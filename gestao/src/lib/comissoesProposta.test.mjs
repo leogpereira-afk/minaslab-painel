@@ -45,7 +45,8 @@ const OSS = [
 test("proposta antiga da planilha: regra nova menos o já pago; adiantado não vira dívida", () => {
   const ex = contexto(REG, PROPS, OSS)(RUTH);
   const l434 = ex.linhas.find((l) => l.numero === "434");
-  assert.deepEqual([l434.osGeradas, l434.geradas, l434.faltaGerar, l434.gerada, l434.pago, l434.aPagar], [3, 1350, 0, 13.5, 4.5, 9]);
+  // Limitada ao valor da proposta (450): só 4,50 de comissão, já pagos.
+  assert.deepEqual([l434.osGeradas, l434.geradas, l434.faltaGerar, l434.gerada, l434.pago, l434.aPagar, l434.excedente], [3, 1350, 0, 4.5, 4.5, 0, 900]);
   const l648 = ex.linhas.find((l) => l.numero === "648");
   assert.deepEqual([l648.gerada, l648.pago, l648.aPagar, l648.adiantado, l648.faltaGerar], [30.6, 117.6, 0, 87, 8700]);
 });
@@ -172,4 +173,36 @@ test("fechamento no último dia do mês: nota emitida depois fica para o próxim
   assert.equal(fechamentoDoMes(contas)[0].total, 7.5);
   assert.equal(fechamentoDoMes(contas, "2026-10-31")[0].total, 5);
   assert.equal(fechamentoDoMes(contas, "2026-09-30").length, 0);
+});
+
+test("comissão limitada ao valor da proposta: OS com nota primeiro, depois as previstas", async () => {
+  const { limitarAoValorDaProposta, conferencia } = await import("./comissoesProposta.js");
+  const os = [
+    { id: "a", os: "1", dataOs: "2026-09-10", emissao: "2026-09-20", valor: 10000, faturada: true, pct: 1 },
+    { id: "b", os: "2", dataOs: "2026-09-12", emissao: "2026-10-05", valor: 8000, faturada: true, pct: 1 },
+    { id: "c", os: "3", dataOs: "2026-09-01", valor: 2000, aFaturar: true, pct: 1 },
+    { id: "d", os: "4", dataOs: "2026-09-02", valor: 900, cancelada: true, faturada: true, pct: 1 },
+  ];
+  const r = Object.fromEntries(limitarAoValorDaProposta(os, 15000).map((o) => [o.id, o]));
+  assert.equal(r.a.comissao, 100);
+  assert.equal(r.b.comissao, 50); // só 5.000 cabem
+  assert.equal(r.b.excedente, 3000);
+  assert.equal(r.c.prevista, 0);
+  assert.equal(r.c.excedente, 2000);
+  assert.equal(r.d.comissao, 0);
+  const sem = Object.fromEntries(limitarAoValorDaProposta(os, 0).map((o) => [o.id, o]));
+  assert.equal(sem.b.comissao, 80); // sem valor no CRM: sem limite
+  assert.equal(sem.c.prevista, 20);
+  // Extrato: proposta de 15 mil com 20 mil em OS paga só 150 e avisa na conferência
+  const { extratoColaborador, donosDasPropostas, pagosPorProposta } = await import("./comissoesProposta.js");
+  const c = { id: "x", crmId: "u1", desde: "2026-09-01", taxas: [{ desde: "2026-09-01", pct: 1 }] };
+  const props = [{ numero: "9/2026", responsavel: "u1", aceite: "2026-09-02", valor: 15000, status: "APROVADA" }];
+  const lista = [
+    { id: "o1", os: "1", proposta: "9/2026", dataOs: "2026-09-05", emissao: "2026-09-10", valor: 12000, fat: "FATURADO", pag: "PAGO" },
+    { id: "o2", os: "2", proposta: "9/2026", dataOs: "2026-09-06", emissao: "2026-09-15", valor: 8000, fat: "FATURADO", pag: "A RECEBER" },
+  ];
+  const ex = extratoColaborador(c, { dono: donosDasPropostas([c], [], props), propsPorNumero: new Map(props.map((p) => [p.numero, p])), osPorProposta: new Map([["9/2026", lista]]), pagos: pagosPorProposta([]), planilha: [] });
+  assert.equal(ex.linhas[0].gerada, 150);
+  assert.equal(ex.linhas[0].excedente, 5000);
+  assert.ok(conferencia([{ c, ex }], "2026-12-01").some((x) => x.tipo === "acimaProposta"));
 });

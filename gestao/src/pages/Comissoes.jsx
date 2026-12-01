@@ -90,7 +90,7 @@ export default function Comissoes() {
 
   return (
     <>
-      <Cabecalho sobre="Comissões" titulo="Comissões" sub={`1% de cada OS com nota emitida, das propostas aprovadas no CRM desde ${dataCurta(DESDE_PADRAO)} (por responsável comercial). OS sem nota aparece como prevista. Propostas já pagas antes do sistema ficam quitadas (histórico).`}>
+      <Cabecalho sobre="Comissões" titulo="Comissões" sub={`1% de cada OS com nota emitida, das propostas aprovadas no CRM desde ${dataCurta(DESDE_PADRAO)} (por responsável comercial), limitado ao valor da proposta. OS sem nota aparece como prevista. Propostas já pagas antes do sistema ficam quitadas (histórico).`}>
         <button type="button" className="btn claro" onClick={recarregar}>Atualizar</button>
         <button type="button" className="btn claro" onClick={() => setEditando({ novo: true })}>Novo colaborador</button>
         <button type="button" className="btn" disabled={!crm.dados} onClick={() => setFechando(true)}>Fechar mês</button>
@@ -313,7 +313,7 @@ function DetalheProposta({ l, nomeDe, aoFechar }) {
           {l.aceite && <span className="suave">aceite em {dataCurta(l.aceite)}</span>}
           {l.status && l.status !== "APROVADA" && <Chip tom="ruim">{l.status.toLowerCase()} no CRM · corrigir</Chip>}
         </div>
-        <div style={{ background: fundo[0], border: `1px solid ${fundo[1]}`, borderRadius: 12, padding: "12px 14px", lineHeight: 1.5 }}>{resposta.txt}</div>
+        <div style={{ background: fundo[0], border: `1px solid ${fundo[1]}`, borderRadius: 12, padding: "12px 14px", lineHeight: 1.5 }}>{resposta.txt}{l.excedente > 0.005 ? <div className="peq" style={{ marginTop: 6 }}>As OS passaram {brl(l.excedente)} do valor da proposta ({brl(l.valorProposta)}). A comissão é limitada ao valor negociado; se foi aditivo, atualize o valor no CRM que a comissão libera.</div> : null}</div>
         <div style={{ display: "flex", gap: "12px 28px", flexWrap: "wrap" }}>
           <Num rot="Valor da proposta" v={brl(l.valorProposta)} sub={l.faltaGerar > 0 ? `${brl(l.faltaGerar)} ainda não virou OS` : "toda já virou OS"} />
           <Num rot="Virou OS" v={brl(l.geradas)} sub={`${vivas.length} OS`} />
@@ -332,7 +332,7 @@ function DetalheProposta({ l, nomeDe, aoFechar }) {
                   <td className="tnum peq">{dataCurta(o.dataOs)}</td>
                   <td className="tnum" style={D}>{brl(o.valor)}</td>
                   <td>{faturamento(o)}</td>
-                  <td className="tnum" style={D}>{o.faturada ? brl(o.comissao) : o.cancelada ? "—" : <span className="suave">{brl(centavos((o.valor * (o.pct || 0)) / 100))} prevista</span>}</td>
+                  <td className="tnum" style={D}>{o.faturada ? brl(o.comissao) : o.cancelada ? "—" : <span className="suave">{brl(o.prevista || 0)} prevista</span>}{o.excedente > 0.005 ? <div className="peq" style={{ color: "var(--alerta, #b45309)" }} title="A comissão é limitada ao valor da proposta">{brl(o.excedente)} acima da proposta, sem comissão</div> : null}</td>
                   <td>{pagamento(o)}</td>
                 </tr>
               ))}

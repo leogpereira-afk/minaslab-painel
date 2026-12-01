@@ -102,19 +102,20 @@ export function extratoColaborador(colab, ctx) {
     const pl = linhasPl.get(numero) || [];
     const desdeOS = d.origem === "planilha" ? "" : colab.desde;
     const todas = (ctx.osPorProposta.get(numero) || []).filter((o) => !desdeOS || (o.dataOs && o.dataOs >= desdeOS));
-    const os = todas.map((o) => {
+    const valorProposta = prop?.valor != null ? Number(prop.valor) : pl.length ? Math.max(...pl.map((l) => l.base || 0)) : 0;
+    const os = limitarAoValorDaProposta(todas.map((o) => {
       const fat = faturada(o);
       const pct = fat ? taxaEm(colab, o.emissao) : aFaturar(o) ? taxaEm(colab, o.dataOs) : 0;
-      return { ...o, cancelada: CANCELADA(o), faturada: fat, aFaturar: aFaturar(o), clientePagou: clientePagou(o), pct, comissao: fat ? centavos((o.valor * pct) / 100) : 0 };
-    }).sort((a, b) => String(a.dataOs).localeCompare(String(b.dataOs)));
+      return { ...o, cancelada: CANCELADA(o), faturada: fat, aFaturar: aFaturar(o), clientePagou: clientePagou(o), pct };
+    }), valorProposta).sort((a, b) => String(a.dataOs).localeCompare(String(b.dataOs)));
     const vivas = os.filter((o) => !o.cancelada);
-    const valorProposta = prop?.valor != null ? Number(prop.valor) : pl.length ? Math.max(...pl.map((l) => l.base || 0)) : 0;
     const geradas = centavos(vivas.reduce((s, o) => s + o.valor, 0));
     const faturado = centavos(vivas.filter((o) => o.faturada).reduce((s, o) => s + o.valor, 0));
     const pagoCliente = centavos(vivas.filter((o) => o.clientePagou).reduce((s, o) => s + o.valor, 0));
     const semNF = centavos(vivas.filter((o) => !o.faturada).reduce((s, o) => s + o.valor, 0));
     const gerada = centavos(os.reduce((s, o) => s + o.comissao, 0));
-    const previsao = centavos(os.filter((o) => o.aFaturar).reduce((s, o) => s + (o.valor * o.pct) / 100, 0));
+    const previsao = centavos(os.filter((o) => o.aFaturar).reduce((s, o) => s + o.prevista, 0));
+    const excedente = centavos(vivas.reduce((s, o) => s + o.excedente, 0));
     const pagamentos = (ctx.pagos.get(numero) || []).slice().sort((a, b) => String(a.pagoEm).localeCompare(String(b.pagoEm)));
     const quitada = pl.some((x) => x.quitada);
     // Proposta da planilha de pagas: 100% paga (tudo o que gerou e vier a gerar).
@@ -127,7 +128,7 @@ export function extratoColaborador(colab, ctx) {
       valorProposta: centavos(valorProposta), osGeradas: vivas.length, geradas, faltaGerar: centavos(Math.max(0, valorProposta - geradas)),
       faturado, pagoCliente, semNF: quitada || encerrada ? 0 : semNF, gerada, pago,
       aPagar: dif > 0 && !encerrada ? dif : 0, adiantado: dif < 0 ? -dif : 0, previsao: quitada || encerrada ? 0 : previsao,
-      naoPago: encerrada && dif > 0 ? dif : 0,
+      naoPago: encerrada && dif > 0 ? dif : 0, excedente,
       os, pagamentos, planilha: pl, quitada, encerrada,
     });
   }
@@ -137,6 +138,34 @@ export function extratoColaborador(colab, ctx) {
     linhas,
     totais: { propostas: linhas.length, valorProposta: soma("valorProposta"), geradas: soma("geradas"), faltaGerar: soma("faltaGerar"), faturado: soma("faturado"), pagoCliente: soma("pagoCliente"), semNF: soma("semNF"), gerada: soma("gerada"), pago: soma("pago"), aPagar: soma("aPagar"), adiantado: soma("adiantado"), previsao: soma("previsao"), naoPago: soma("naoPago") },
   };
+}
+
+/**
+ * A comissão é limitada ao valor negociado na proposta (regra da gestora,
+ * 01/12/2026): o que as OS passarem do valor da proposta não gera comissão
+ * até o valor ser atualizado no CRM (ex.: aditivo). O limite é consumido
+ * primeiro pelas OS com nota (pela data de emissão), depois pelas que ainda
+ * vão faturar (pela data da OS). Proposta sem valor no CRM não é limitada
+ * (a Conferência avisa). Cada OS ganha: baseComissao, excedente, comissao
+ * (com nota) e prevista (sem nota).
+ */
+export function limitarAoValorDaProposta(os, valorProposta) {
+  const limite = Number(valorProposta) > 0 ? Number(valorProposta) : Infinity;
+  let resta = limite;
+  const ordem = (o) => (o.faturada ? `0${o.emissao}${o.dataOs}` : `1${o.dataOs}`);
+  const fila = os.filter((o) => !o.cancelada && (o.faturada || o.aFaturar)).sort((a, b) => ordem(a).localeCompare(ordem(b)) || String(a.os).localeCompare(String(b.os)));
+  const base = new Map();
+  for (const o of fila) {
+    const b = centavos(Math.max(0, Math.min(Number(o.valor) || 0, resta)));
+    base.set(o, b);
+    resta = centavos(resta - b);
+  }
+  return os.map((o) => {
+    const b = base.has(o) ? base.get(o) : 0;
+    const conta = base.has(o);
+    const c = centavos((b * (o.pct || 0)) / 100);
+    return { ...o, baseComissao: b, excedente: conta ? centavos((Number(o.valor) || 0) - b) : 0, comissao: o.faturada ? c : 0, prevista: !o.faturada && o.aFaturar ? c : 0 };
+  });
 }
 
 /** Comissão gerada num mês (pela emissão da nota). */
@@ -177,7 +206,7 @@ export function osDoExtrato(extrato) {
     const semNota = s0.id === "faltaNF" || s0.id === "aguardando";
     const sit = l.quitada && semNota ? { id: "quitada", rotulo: "Paga (histórico)", tom: "ok" }
       : l.encerrada && semNota ? { id: "encerrada", rotulo: "Encerrada (desligamento)", tom: "neutro" } : s0;
-    const prevista = sit.id === "faltaNF" || sit.id === "aguardando" ? centavos((o.valor * (o.pct || 0)) / 100) : 0;
+    const prevista = sit.id === "faltaNF" || sit.id === "aguardando" ? (o.aFaturar ? o.prevista : centavos((o.baseComissao ?? o.valor) * (o.pct || 0) / 100)) : 0;
     return { ...o, proposta: l.numero, cliente: o.cliente || l.cliente, sit, prevista };
   })).sort((a, b) => String(b.dataOs).localeCompare(String(a.dataOs)));
 }
@@ -286,6 +315,7 @@ export function fechamentoDoMes(contas, ate = "") {
     .filter((x) => x.linhas.length && x.total > 0);
 }
 
+const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const diasEntre = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 
 /**
@@ -313,6 +343,16 @@ export function conferencia(contas, hoje) {
           texto: `Aprovada em ${l.aceite.split("-").reverse().join("/")} e nenhuma OS gerada.`,
           corrigir: "Se o serviço foi feito, confira o Contrato (nº da proposta) da OS em Serviços gerados. Se não vai acontecer, cancele a proposta no CRM." });
       }
+      if (l.excedente > 0.005 && !l.quitada) {
+        out.push({ tipo: "acimaProposta", colab: c, proposta: l.numero, cliente: l.cliente, valor: centavos(l.excedente / 100),
+          texto: `As OS somam ${brl(l.geradas)}, acima do valor da proposta (${brl(l.valorProposta)}). ${brl(l.excedente)} em OS estão sem comissão.`,
+          corrigir: "Se é contrato mensal/recorrente, aditivo ou serviço extra, atualize no CRM o valor TOTAL negociado da proposta (a comissão libera sozinha). Se a OS é de outro contrato, corrija o nº do contrato em Serviços gerados." });
+      }
+      if (!l.quitada && l.origem === "crm" && !(l.valorProposta > 0) && l.os.some((o) => !o.cancelada)) {
+        out.push({ tipo: "semValor", colab: c, proposta: l.numero, cliente: l.cliente, valor: 0,
+          texto: "Proposta sem valor no CRM: a comissão não tem limite.",
+          corrigir: "No CRM, informe o valor negociado da proposta." });
+      }
       if (l.origem === "crm" && l.aceite) {
         const antes = l.os.filter((o) => !o.cancelada && o.dataOs && diasEntre(o.dataOs, l.aceite) > 30);
         if (antes.length) out.push({ tipo: "aceiteAtrasado", colab: c, proposta: l.numero, cliente: l.cliente, valor: 0,
@@ -329,4 +369,6 @@ export const TIPOS_CONFERENCIA = {
   semCadastro: "Proposta do histórico que não existe no CRM",
   semOS: "Aprovada há mais de 30 dias sem nenhuma OS",
   aceiteAtrasado: "Data de aceite depois das OS",
+  acimaProposta: "OS acima do valor da proposta (excedente sem comissão)",
+  semValor: "Proposta sem valor no CRM",
 };
