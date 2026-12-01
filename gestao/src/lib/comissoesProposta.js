@@ -149,11 +149,14 @@ export function extratoColaborador(colab, ctx) {
  * (a Conferência avisa). Cada OS ganha: baseComissao, excedente, comissao
  * (com nota) e prevista (sem nota).
  */
+export const TOLERANCIA = 1;
 export function limitarAoValorDaProposta(os, valorProposta) {
-  const limite = Number(valorProposta) > 0 ? Number(valorProposta) : Infinity;
-  let resta = limite;
   const ordem = (o) => (o.faturada ? `0${o.emissao}${o.dataOs}` : `1${o.dataOs}`);
   const fila = os.filter((o) => !o.cancelada && (o.faturada || o.aFaturar)).sort((a, b) => ordem(a).localeCompare(ordem(b)) || String(a.os).localeCompare(String(b.os)));
+  // Tolerância de R$ 1,00 para arredondamento (OS de 272,02 numa proposta de 272,00 não é excedente).
+  const total = fila.reduce((s, o) => s + (Number(o.valor) || 0), 0);
+  const limite = Number(valorProposta) > 0 && total > Number(valorProposta) + TOLERANCIA ? Number(valorProposta) : Infinity;
+  let resta = limite;
   const base = new Map();
   for (const o of fila) {
     const b = centavos(Math.max(0, Math.min(Number(o.valor) || 0, resta)));
