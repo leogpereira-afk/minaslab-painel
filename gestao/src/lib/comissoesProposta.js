@@ -142,8 +142,9 @@ export function extratoColaborador(colab, ctx) {
 
 /**
  * A comissão é limitada ao valor negociado na proposta (regra da gestora,
- * 01/12/2026): o que as OS passarem do valor da proposta não gera comissão
- * até o valor ser atualizado no CRM (ex.: aditivo). O limite é consumido
+ * 01/12/2026): a comissão é paga uma única vez por proposta, até o valor
+ * negociado. O que as OS passarem disso (ex.: serviço mensal que gera OS todo
+ * mês) não gera comissão. O limite é consumido
  * primeiro pelas OS com nota (pela data de emissão), depois pelas que ainda
  * vão faturar (pela data da OS). Proposta sem valor no CRM não é limitada
  * (a Conferência avisa). Cada OS ganha: baseComissao, excedente, comissao
@@ -318,7 +319,6 @@ export function fechamentoDoMes(contas, ate = "") {
     .filter((x) => x.linhas.length && x.total > 0);
 }
 
-const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const diasEntre = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 
 /**
@@ -346,11 +346,6 @@ export function conferencia(contas, hoje) {
           texto: `Aprovada em ${l.aceite.split("-").reverse().join("/")} e nenhuma OS gerada.`,
           corrigir: "Se o serviço foi feito, confira o Contrato (nº da proposta) da OS em Serviços gerados. Se não vai acontecer, cancele a proposta no CRM." });
       }
-      if (l.excedente > 0.005 && !l.quitada) {
-        out.push({ tipo: "acimaProposta", colab: c, proposta: l.numero, cliente: l.cliente, valor: centavos(l.excedente / 100),
-          texto: `As OS somam ${brl(l.geradas)}, acima do valor da proposta (${brl(l.valorProposta)}). ${brl(l.excedente)} em OS estão sem comissão.`,
-          corrigir: "Se é contrato mensal/recorrente, aditivo ou serviço extra, atualize no CRM o valor TOTAL negociado da proposta (a comissão libera sozinha). Se a OS é de outro contrato, corrija o nº do contrato em Serviços gerados." });
-      }
       if (!l.quitada && l.origem === "crm" && !(l.valorProposta > 0) && l.os.some((o) => !o.cancelada)) {
         out.push({ tipo: "semValor", colab: c, proposta: l.numero, cliente: l.cliente, valor: 0,
           texto: "Proposta sem valor no CRM: a comissão não tem limite.",
@@ -372,6 +367,5 @@ export const TIPOS_CONFERENCIA = {
   semCadastro: "Proposta do histórico que não existe no CRM",
   semOS: "Aprovada há mais de 30 dias sem nenhuma OS",
   aceiteAtrasado: "Data de aceite depois das OS",
-  acimaProposta: "OS acima do valor da proposta (excedente sem comissão)",
   semValor: "Proposta sem valor no CRM",
 };

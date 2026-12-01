@@ -90,7 +90,7 @@ export default function Comissoes() {
 
   return (
     <>
-      <Cabecalho sobre="Comissões" titulo="Comissões" sub={`1% de cada OS com nota emitida, das propostas aprovadas no CRM desde ${dataCurta(DESDE_PADRAO)} (por responsável comercial), limitado ao valor da proposta. OS sem nota aparece como prevista. Propostas já pagas antes do sistema ficam quitadas (histórico).`}>
+      <Cabecalho sobre="Comissões" titulo="Comissões" sub={`1% de cada OS com nota emitida, das propostas aprovadas no CRM desde ${dataCurta(DESDE_PADRAO)} (por responsável comercial), limitado ao valor da proposta (paga uma única vez por proposta; OS mensais acima do valor não geram comissão). OS sem nota aparece como prevista. Propostas já pagas antes do sistema ficam quitadas (histórico).`}>
         <button type="button" className="btn claro" onClick={recarregar}>Atualizar</button>
         <button type="button" className="btn claro" onClick={() => setEditando({ novo: true })}>Novo colaborador</button>
         <button type="button" className="btn" disabled={!crm.dados} onClick={() => setFechando(true)}>Fechar mês</button>
@@ -288,7 +288,7 @@ function ProgressoProposta({ l, n }) {
         <div style={{ width: `${Math.min(100, pct)}%`, height: "100%", background: acima ? "#f59e0b" : pct >= 100 ? "#16a34a" : "var(--marca-500, #0d9488)" }} />
       </div>}
       <div className={acima ? undefined : "suave"} style={acima ? { color: "var(--alerta, #b45309)" } : undefined}>
-        {n} OS · {!total ? "proposta sem valor no CRM" : acima ? `${brl(l.excedente)} acima, sem comissão` : l.faltaGerar > 0.005 ? `${pct}%, falta ${brl(l.faltaGerar)}` : "100%, completa"}
+        {n} OS · {!total ? "proposta sem valor no CRM" : acima ? `${brl(l.excedente)} acima (sem comissão)` : l.faltaGerar > 0.005 ? `${pct}%, falta ${brl(l.faltaGerar)}` : "100%, completa"}
       </div>
     </div>
   );
@@ -330,7 +330,7 @@ function LimiteDaProposta({ l }) {
         ))}
       </div>
       {resta > 0.005 && !l.encerrada && <div className="suave peq">Faltam {brl(l.faltaGerar)} da proposta virar OS. Cada OS nova libera {pct}% do valor dela quando a NF sair, até completar {brl(maximo)}.</div>}
-      {l.excedente > 0.005 && <div className="peq" style={{ color: "var(--alerta, #b45309)" }}>As OS já passaram {brl(l.excedente)} do valor negociado. O que passou não gera comissão, a não ser que o valor total seja corrigido na origem (aditivo ou contrato mensal).</div>}
+      {l.excedente > 0.005 && <div className="suave peq">As OS já passaram {brl(l.excedente)} do valor negociado (ex.: serviço mensal). A comissão é paga uma única vez por proposta, até o valor dela; o que passa não gera comissão.</div>}
     </div>
   );
 }
@@ -376,7 +376,7 @@ function DetalheProposta({ l, nomeDe, aoFechar }) {
           {l.aceite && <span className="suave">aceite em {dataCurta(l.aceite)}</span>}
           {l.status && l.status !== "APROVADA" && <Chip tom="ruim">{l.status.toLowerCase()} no CRM · corrigir</Chip>}
         </div>
-        <div style={{ background: fundo[0], border: `1px solid ${fundo[1]}`, borderRadius: 12, padding: "12px 14px", lineHeight: 1.5 }}>{resposta.txt}{l.excedente > 0.005 ? <div className="peq" style={{ marginTop: 6 }}>As OS passaram {brl(l.excedente)} do valor da proposta ({brl(l.valorProposta)}). A comissão é limitada ao valor negociado; se foi aditivo, atualize o valor no CRM que a comissão libera.</div> : null}</div>
+        <div style={{ background: fundo[0], border: `1px solid ${fundo[1]}`, borderRadius: 12, padding: "12px 14px", lineHeight: 1.5 }}>{resposta.txt}{l.excedente > 0.005 ? <div className="peq" style={{ marginTop: 6 }}>As OS passaram {brl(l.excedente)} do valor da proposta ({brl(l.valorProposta)}). A comissão é paga uma única vez por proposta, limitada ao valor negociado: o excedente (ex.: OS mensais) não gera comissão.</div> : null}</div>
         <div style={{ display: "flex", gap: "12px 28px", flexWrap: "wrap" }}>
           <Num rot="Valor da proposta" v={brl(l.valorProposta)} sub={l.faltaGerar > 0 ? `${brl(l.faltaGerar)} ainda não virou OS` : "toda já virou OS"} />
           <Num rot="Virou OS" v={brl(l.geradas)} sub={`${vivas.length} OS`} />
