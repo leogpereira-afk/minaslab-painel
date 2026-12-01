@@ -458,7 +458,7 @@ Deno.serve(async (req) => {
     // Pagamento do RH (salário líquido, comissões, extras).
     const COLECOES_RH_PAGINAS: Record<string, string[]> = {
       rh_pessoas: ["rh", "ponto", "folha-pagamento", "financas/recibos"],
-      rh_historico: ["rh"], rh_ferias: ["rh"], rh_feedbacks: ["rh"], rh_exames: ["rh"], rh_vencimentos: ["rh"],
+      rh_historico: ["rh"], rh_movimentacoes: ["rh"], rh_ferias: ["rh"], rh_feedbacks: ["rh"], rh_exames: ["rh"], rh_vencimentos: ["rh"],
       rh_comercial_feedbacks: ["rh"], rh_comercial_equipe: ["rh"], rh_lab_feedbacks: ["rh"], rh_lab_equipe: ["rh"],
       rh_ponto: ["rh", "ponto"], rh_ponto_dia: ["rh", "ponto", "folha-pagamento"],
       rh_folha_pagamento: ["folha-pagamento"], rh_comercial_comissoes: ["folha-pagamento", "financas/recibos"],

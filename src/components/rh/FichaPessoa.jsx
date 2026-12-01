@@ -31,6 +31,7 @@ import FotoPessoa from "./FotoPessoa.jsx";
 //   aoEditar, aoDesligar, aoEfetivar  reusam o que a aba já faz
 //   aoIrParaAba   troca a aba do RH ("ferias" | "exames" | "feedback")
 //   aoRegistrarAcontecimento   abre o lançamento no histórico
+//   movimentacoes, aoAbrirMovimentacoes   as DESTA pessoa; abre a aba Movimentações filtrada nela
 //   abaInicial, aoTrocarAba   a aba da ficha guardada por quem a abre, para
 //                 Anterior/Próximo não voltarem sempre ao Resumo
 // ============================================================================
@@ -121,6 +122,7 @@ const ICONE_HIST = {
 
 export default function FichaPessoa({
   pessoa, ferias = [], todasFerias = [], exames = [], vencimentos = [], feedbacks = [], historico = [],
+  movimentacoes = [], aoAbrirMovimentacoes,
   hojeISO, editavel,
   aoVoltar, aoAnterior, aoProximo,
   aoEditar, aoDesligar, aoEfetivar, aoConferirAdmissao, aoIrParaAba, aoRegistrarAcontecimento,
@@ -400,6 +402,7 @@ export default function FichaPessoa({
                 <Contagem n={vencimentos.length} rotulo="Vencimentos" />
                 <Contagem n={feedbacks.length} rotulo="Conversas registradas" />
                 <Contagem n={historico.length} rotulo="Acontecimentos" aoAbrir={() => setAba("historico")} />
+                <Contagem n={movimentacoes.length} rotulo="Movimentações" aoAbrir={aoAbrirMovimentacoes} />
               </div>
             </Card>
           </div>

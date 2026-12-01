@@ -33,7 +33,7 @@ import { criarControleConsulta } from "../lib/ultimaConsulta.js";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Plus, Download, Users, Sun, MessagesSquare, Stethoscope, Clock } from "lucide-react";
-import { salvar, apagar, carregarColecoes } from "../services/dados.js";
+import { salvar, apagar, carregarColecoes, rhDocumentoUpload, rhDocumentoUrl } from "../services/dados.js";
 import { getSessao, podeEditar } from "../lib/sessao.js";
 import { ymdLocal, dataCurta, dataLonga, diaLocalISO, diasEntre, paraNumero } from "../lib/format.js";
 import { baixarPlanilha } from "../lib/planilha.js";
@@ -54,6 +54,8 @@ import AbaFeedback from "../components/rh/AbaFeedback.jsx";
 import AbaExames from "../components/rh/AbaExames.jsx";
 import AbaVencimentos from "../components/rh/AbaVencimentos.jsx";
 import AbaFolhaPagamento from "../components/rh/AbaFolhaPagamento.jsx";
+import AbaMovimentacoes from "../components/rh/AbaMovimentacoes.jsx";
+import { TIPOS_MOV, ETAPAS_MOV, planoAplicacao, validarMovimentacao, prontaParaAplicar, contagensMov, criarTravaIds } from "../lib/rh/movimentacoes.js";
 
 // Todo campo da ficha nasce aqui: campo ausente no VAZIO chega `undefined` no
 // input e o React troca o campo de controlado para não controlado no meio da
@@ -150,8 +152,8 @@ export default function RH() {
   const [aviso, setAviso] = useState(null);
   const [params, setParams] = useSearchParams();
   const abaDoLink = params.get("aba");
-  const aba = ["gestao", "pessoas", "ferias", "feedback", "exames", "vencimentos", "relatorios", "folha"].includes(abaDoLink) ? abaDoLink : "gestao";
-  const setAba = (valor) => setParams(atual => { const proximo = new URLSearchParams(atual); proximo.set("aba", valor); return proximo; });
+  const aba = ["gestao", "pessoas", "ferias", "movimentacoes", "feedback", "exames", "vencimentos", "relatorios", "folha"].includes(abaDoLink) ? abaDoLink : "gestao";
+  const setAba = (valor) => setParams(atual => { const proximo = new URLSearchParams(atual); proximo.set("aba", valor); proximo.delete("pessoa"); return proximo; });
   const [pessoaGestao, setPessoaGestao] = useState("");
   const [busca, setBusca] = useState("");
   const [verDesligados, setVerDesligados] = useState(false);
@@ -171,7 +173,7 @@ export default function RH() {
     const vigente = recarga.current.iniciar();
     setAtualizando(true);
     setHojeISO(ymdLocal(new Date()));
-    return carregarColecoes(["rh_pessoas", "rh_ferias", "rh_vencimentos", "rh_feedbacks", "rh_exames", "rh_historico", ...COLECOES_GESTAO])
+    return carregarColecoes(["rh_pessoas", "rh_ferias", "rh_vencimentos", "rh_feedbacks", "rh_exames", "rh_historico", "rh_movimentacoes", ...COLECOES_GESTAO])
       .then((r) => {
         if(!vigente())return;
         if (r._recusadas?.some((c) => !COLECOES_GESTAO.includes(c))) throw new Error("Não foi possível consultar todas as informações do RH. Confira as permissões e tente novamente.");
@@ -180,7 +182,7 @@ export default function RH() {
           comercial: { feedbacks: r.rh_comercial_feedbacks, equipe: r.rh_comercial_equipe },
           lab: { feedbacks: r.rh_lab_feedbacks, equipe: r.rh_lab_equipe },
         }, r.rh_pessoas);
-        setDados(escopoEquipe({ pessoas: r.rh_pessoas, ferias: r.rh_ferias, vencimentos: r.rh_vencimentos, feedbacks: [...(r.rh_feedbacks || []), ...daGestao], exames: r.rh_exames, historico: r.rh_historico }));
+        setDados(escopoEquipe({ pessoas: r.rh_pessoas, ferias: r.rh_ferias, vencimentos: r.rh_vencimentos, feedbacks: [...(r.rh_feedbacks || []), ...daGestao], exames: r.rh_exames, historico: r.rh_historico, movimentacoes: r.rh_movimentacoes || [] }));
         setConsultadoEm(new Date());
         setErro(null);
       })
@@ -353,6 +355,9 @@ export default function RH() {
     };
   }, [dados, hojeISO, busca]);
 
+  // Aviso da Visão geral: movimentação assinada cuja data chegou espera o clique em Aplicar.
+  const movParaAplicar = dados ? contagensMov(dados.movimentacoes || [], hojeISO).paraAplicar : 0;
+
   const gravarRegistro = async (colecao, registro, fraseOk, fechar) => {
     setSalvando(true);
     try {
@@ -518,7 +523,7 @@ export default function RH() {
      ficha não abre formulário: o botão Desligar da ficha não gravava nada e
      ainda ficava mudo — o modal seguia aberto sem uma palavra. Falha silenciosa
      é pior que erro na tela. */
-  const desligarPessoa = async (motivo, dataISO, pessoa) => {
+  const desligarPessoa = async (motivo, dataISO, pessoa, extra = {}) => {
     const p = pessoa || dados.pessoas.find((x) => x.id === formPessoa?.id);
     if (!p) {
       setAviso({ tipo: "erro", texto: "Não achei a pessoa para desligar. Recarregue a tela e tente de novo." });
@@ -543,11 +548,208 @@ export default function RH() {
           valorDe: gravada.cargo || "",
           valorPara: "",
           obs: "",
+          ...extra,
         },
       ],
       () => `${p.nome} saiu do quadro. A ficha está em "Desligados".`,
       () => setFormPessoa(null)
     );
+  };
+
+
+  /* ---- Movimentações (Ana, 01/12/2026) ----
+     Spec: docs/superpowers/specs/2026-12-01-rh-movimentacoes-design.md.
+     A movimentação é a SOLICITAÇÃO; a ficha só muda no "Aplicar", na data em
+     que vale, e sempre pelos caminhos de sempre (gravarFichaComHistorico,
+     desligarPessoa, rh_ferias, rh_historico) — nunca uma segunda verdade. */
+  const quem = () => sessao?.usuario || "";
+  // Uma movimentação por vez: o "salvando" volta a false no meio da aplicação
+  // (gravarFichaComHistorico solta o botão), e um segundo clique antes da
+  // recarga gravaria férias/histórico duas vezes (revisão final, 01/12/2026).
+  const travaMov = useRef(criarTravaIds());
+  const lerPdf = (file) => new Promise((resolve, reject) => {
+    const leitor = new FileReader();
+    leitor.onerror = () => reject(new Error("Não foi possível ler o PDF."));
+    leitor.onload = () => resolve(String(leitor.result || ""));
+    leitor.readAsDataURL(file);
+  });
+  // Devolve o id do documento, ou null (com aviso) se o envio falhar: a
+  // movimentação não se perde porque o anexo falhou.
+  const enviarPdfMov = async (pessoa, file) => {
+    if (!file) return null;
+    try {
+      const doc = await rhDocumentoUpload({
+        pessoaId: pessoa.id, empresa: pessoa.empresa || "", tipo: "Movimentação",
+        nomeOriginal: file.name, mimeType: file.type || "application/pdf", arquivoBase64: await lerPdf(file),
+      });
+      return doc.id;
+    } catch (e) {
+      setAviso({ tipo: "erro", texto: `A movimentação foi gravada, mas o PDF não subiu: ${e.message}` });
+      return null;
+    }
+  };
+  const abrirPdfMov = async (documentoId) => {
+    try {
+      const url = await rhDocumentoUrl(documentoId);
+      if (url) window.open(url, "_blank", "noopener,noreferrer");
+    } catch (e) {
+      setAviso({ tipo: "erro", texto: e.message });
+    }
+  };
+
+  const gravarMovimentacao = async (form, { pdf } = {}) => {
+    const erros = validarMovimentacao(form).filter((a) => a.nivel === "erro");
+    if (erros.length) { setAviso({ tipo: "erro", texto: erros[0].texto }); return false; }
+    const pessoa = dados.pessoas.find((x) => x.id === form.pessoaId);
+    if (!pessoa) { setAviso({ tipo: "erro", texto: "Não achei a pessoa. Recarregue a tela." }); return false; }
+    const campo = TIPOS_MOV[form.tipo]?.campoFicha;
+    const agora = new Date().toISOString();
+    const novo = !form.id;
+    const registro = {
+      ...form,
+      pessoaNome: pessoa.nome || "",
+      obs: (form.obs || "").trim(),
+      etapa: form.etapa || "solicitada",
+      // O "de" é o que a ficha dizia quando o pedido foi feito (spec: o Aplicar
+      // compara de novo, porque a ficha pode mudar no meio).
+      valorDe: novo ? (campo ? String(pessoa[campo] ?? "") : "") : form.valorDe,
+      historico: novo ? [{ em: agora, por: quem(), etapa: "solicitada" }] : form.historico || [],
+    };
+    setSalvando(true);
+    try {
+      const gravada = await salvar("rh_movimentacoes", registro);
+      const docId = await enviarPdfMov(pessoa, pdf);
+      if (docId) await salvar("rh_movimentacoes", { ...gravada, docSolicitacaoId: docId });
+      setAviso((a) => (a?.tipo === "erro" ? a : { tipo: "ok", texto: novo ? "Movimentação registrada como Solicitada." : "Movimentação atualizada." }));
+      recarregar();
+      return true;
+    } catch (e) {
+      setAviso({ tipo: "erro", texto: e.message });
+      return false;
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  // Aplica na ficha/férias/histórico. Só daqui a movimentação vira "concluida".
+  const aplicarMovimentacao = async (movId, base) => {
+    if (!travaMov.current.pegar(movId)) return false;
+    try {
+      return await aplicarSemTrava(movId, base);
+    } finally {
+      travaMov.current.soltar(movId);
+    }
+  };
+  const aplicarSemTrava = async (movId, base) => {
+    const mov = base || dados.movimentacoes.find((m) => m.id === movId);
+    if (!mov || mov.aplicadaEm || mov.etapa === "concluida") {
+      setAviso({ tipo: "erro", texto: "Esta movimentação já foi aplicada." });
+      return false;
+    }
+    if (!prontaParaAplicar(mov, hojeISO)) {
+      setAviso({ tipo: "erro", texto: "Ainda não chegou a data em que esta movimentação vale." });
+      return false;
+    }
+    const pessoa = dados.pessoas.find((x) => x.id === mov.pessoaId);
+    if (!pessoa) { setAviso({ tipo: "erro", texto: "Não achei a pessoa desta movimentação. Recarregue a tela." }); return false; }
+    const plano = planoAplicacao(mov, pessoa, { ferias: dados.ferias });
+    const rot = TIPOS_MOV[mov.tipo]?.rotulo || mov.tipo;
+    if (plano.acao === "bloqueado") { setAviso({ tipo: "erro", texto: plano.motivo }); return false; }
+    if (plano.divergente && !window.confirm(
+      `A ficha de ${pessoa.nome} mudou desde o pedido.\n\nNo pedido: ${plano.de ?? "sem registro"}\nNa ficha hoje: ${plano.atual ?? "sem registro"}\nNovo: ${plano.para}\n\nAplicar o novo valor mesmo assim?`
+    )) return false;
+    const liga = { movimentacaoId: mov.id };
+    const d = mov.dados || {};
+    let ok = true;
+    if (plano.acao === "ficha") {
+      ok = await gravarFichaComHistorico(
+        { ...pessoa, [plano.campo]: plano.para },
+        (g) => marcosDaFicha(pessoa, g, mov.vale).map((m) => ({ ...m, ...liga })),
+        () => `${rot} de ${pessoa.nome} aplicada na ficha.`,
+      );
+    } else if (plano.acao === "desligar") {
+      ok = await desligarPessoa(d.motivo || mov.obs || "", d.data || mov.vale, pessoa, liga);
+    } else {
+      setSalvando(true);
+      try {
+        if (plano.acao === "ferias") {
+          await salvar("rh_ferias", {
+            pessoaId: pessoa.id, pessoaNome: pessoa.nome || "", inicio: d.inicio, retorno: d.retorno,
+            abonoDias: Math.max(0, Math.trunc(Number(d.abonoDias) || 0)), status: "marcada", obs: mov.obs || "", ...liga,
+          });
+        } else if (plano.acao === "ligarFerias") {
+          const f = dados.ferias.find((x) => x.id === plano.feriasId);
+          if (f) await salvar("rh_ferias", { ...f, ...liga });
+        } else if (plano.acao === "historico") {
+          await salvar("rh_historico", {
+            pessoaId: pessoa.id, pessoaNome: pessoa.nome || "", data: d.inicio || mov.vale, tipo: mov.tipo === "afastamento" ? "afastamento" : "outro",
+            titulo: mov.tipo === "afastamento" ? "Afastamento" : (d.descricao || "Movimentação"),
+            detalhe: mov.tipo === "afastamento" ? [d.motivo, d.previsaoVolta ? `previsão de volta ${dataLonga(d.previsaoVolta)}` : ""].filter(Boolean).join(" · ") : "",
+            valorDe: "", valorPara: "", obs: mov.obs || "", ...liga,
+          });
+        }
+        setAviso({ tipo: "ok", texto: plano.acao === "nada" ? `Concluída sem mudar a ficha: ${plano.motivo}` : `${rot} de ${pessoa.nome} aplicada.` });
+      } catch (e) {
+        setAviso({ tipo: "erro", texto: e.message });
+        ok = false;
+      } finally {
+        setSalvando(false);
+      }
+    }
+    if (!ok) return false;
+    try {
+      const agora = new Date().toISOString();
+      await salvar("rh_movimentacoes", {
+        ...mov, etapa: "concluida", aplicadaEm: agora,
+        historico: [...(mov.historico || []), { em: agora, por: quem(), etapa: "concluida", obs: plano.acao === "nada" ? plano.motivo : "" }],
+      });
+    } catch (e) {
+      setAviso({ tipo: "erro", texto: `A mudança foi aplicada, mas a movimentação não ficou como Concluída: ${e.message}` });
+    }
+    recarregar();
+    return true;
+  };
+
+  const mudarEtapa = async (movId, etapa, opcoes = {}) => {
+    if (!travaMov.current.pegar(movId)) return false;
+    let gravada;
+    try {
+      gravada = await mudarEtapaSemTrava(movId, etapa, opcoes);
+    } finally {
+      travaMov.current.soltar(movId);
+    }
+    if (!gravada) return false;
+    recarregar();
+    // Assinou e a data já chegou: aplica em seguida (a tela já mostrou o de → para).
+    // A etapa JÁ foi gravada: o modal fecha mesmo se a aplicação não acontecer —
+    // ela fica em "Para aplicar hoje" para tentar de novo, sem regravar a etapa.
+    if (etapa === "assinada" && prontaParaAplicar(gravada, hojeISO)) await aplicarMovimentacao(gravada.id, gravada);
+    return true;
+  };
+  const mudarEtapaSemTrava = async (movId, etapa, { pdf, motivo } = {}) => {
+    const mov = dados.movimentacoes.find((m) => m.id === movId);
+    if (!mov || ETAPAS_MOV[mov.etapa]?.final) { setAviso({ tipo: "erro", texto: "Esta movimentação já foi encerrada." }); return null; }
+    if (mov.etapa === etapa) { setAviso({ tipo: "erro", texto: `Esta movimentação já está “${ETAPAS_MOV[etapa].rotulo}”. Recarregue a tela.` }); return null; }
+    if (etapa === "cancelada" && !String(motivo || "").trim()) { setAviso({ tipo: "erro", texto: "Diga o motivo do cancelamento." }); return null; }
+    const pessoa = dados.pessoas.find((x) => x.id === mov.pessoaId) || { id: mov.pessoaId };
+    const agora = new Date().toISOString();
+    setSalvando(true);
+    try {
+      const docId = await enviarPdfMov(pessoa, pdf);
+      const gravada = await salvar("rh_movimentacoes", {
+        ...mov, etapa,
+        ...(docId ? { docAssinadoId: docId } : {}),
+        ...(etapa === "cancelada" ? { motivoCancelamento: String(motivo).trim() } : {}),
+        historico: [...(mov.historico || []), { em: agora, por: quem(), etapa, obs: etapa === "cancelada" ? String(motivo).trim() : "" }],
+      });
+      setAviso((a) => (a?.tipo === "erro" ? a : { tipo: "ok", texto: `Movimentação agora está “${ETAPAS_MOV[etapa].rotulo}”.` }));
+      return gravada;
+    } catch (e) {
+      setAviso({ tipo: "erro", texto: e.message });
+      return null;
+    } finally {
+      setSalvando(false);
+    }
   };
 
   const reativarPessoa = () => {
@@ -761,6 +963,7 @@ export default function RH() {
             { valor: "gestao", rotulo: "Visão geral" },
             { valor: "pessoas", rotulo: "Pessoas" },
             { valor: "ferias", rotulo: "Férias" },
+            { valor: "movimentacoes", rotulo: "Movimentações" },
             { valor: "feedback", rotulo: "Feedback" },
             { valor: "exames", rotulo: "Exames" },
             // Folha de Pagamento: salário e valores são da direção (rh_* no servidor).
@@ -773,6 +976,12 @@ export default function RH() {
         />
       </div>
 
+      {aba === "gestao" && movParaAplicar > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warn-200 bg-warn-50 p-3 text-sm text-warn-800" role="status">
+          <span>{movParaAplicar === 1 ? "1 movimentação chegou na data e espera ser aplicada na ficha." : `${movParaAplicar} movimentações chegaram na data e esperam ser aplicadas na ficha.`}</span>
+          <button type="button" className="btn-outline py-1 text-xs" onClick={() => setAba("movimentacoes")}>Ver movimentações</button>
+        </div>
+      )}
       {(aba === "gestao" || aba === "relatorios") && <AbaGestao
         gestao={vm.gestao} dados={dados} hojeISO={hojeISO} relatorios={aba === "relatorios"} setAviso={setAviso}
         aoNavegar={(destino, pessoaId) => {
@@ -790,6 +999,8 @@ export default function RH() {
 
       {aba === "pessoas" && (
         <AbaPessoas
+          movimentacoes={dados.movimentacoes || []}
+          aoAbrirMovimentacoes={(id) => setParams((atual) => { const p = new URLSearchParams(atual); p.set("aba", "movimentacoes"); p.set("pessoa", id); return p; })}
           ativos={vm.ativos}
           desligados={vm.desligados}
           desligadosVisiveis={vm.desligadosVisiveis}
@@ -818,6 +1029,24 @@ export default function RH() {
           gravar={gravarRegistro}
           apagarReg={apagarRegistro}
           setAviso={setAviso}
+        />
+      )}
+
+      {aba === "movimentacoes" && (
+        <AbaMovimentacoes
+          key={params.get("pessoa") || ""}
+          movimentacoes={dados.movimentacoes || []}
+          pessoas={dados.pessoas}
+          ativos={vm.ativos}
+          ferias={dados.ferias}
+          hojeISO={hojeISO}
+          editavel={editavel}
+          salvando={salvando}
+          pessoaInicial={params.get("pessoa") || ""}
+          gravarMovimentacao={gravarMovimentacao}
+          mudarEtapa={mudarEtapa}
+          aplicarMovimentacao={aplicarMovimentacao}
+          abrirPdfMov={abrirPdfMov}
         />
       )}
 

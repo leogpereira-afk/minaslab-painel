@@ -181,7 +181,7 @@ function leituraCLTDaAdmissao(p, periodos, hoje, desde) {
    - ainda no 1º ano (antecipação é possível): tudo conta contra o 1º;
    - sem pessoa/admissão não há como atribuir aquisitivo — confere só o par
      de datas, a sobreposição e o abono, sem inventar saldo. */
-function conferirAgendamento(form, pessoa, registros, hoje, desde) {
+export function conferirAgendamento(form, pessoa, registros, hoje, desde) {
   const achados = [];
   const anoI = anoRuim(form.inicio);
   const anoR = anoRuim(form.retorno);

@@ -19,8 +19,9 @@ export function escopoEquipe(dados) {
     // Direção pode continuar como gestora, embora fique fora da equipe.
     gestoresForaDoQuadro: [...fora],
     pessoas: (dados.pessoas || []).filter(p => !fora.has(p.id)),
-    ...Object.fromEntries(['ferias', 'feedbacks', 'exames', 'vencimentos', 'historico'].map(colecao => [
-      colecao, (colecao === "historico" ? dados[colecao] || [] : nomesAtuais(dados[colecao], dados.pessoas)).filter(r => !fora.has(r.pessoaId)),
+    ...Object.fromEntries(['ferias', 'feedbacks', 'exames', 'vencimentos', 'historico', 'movimentacoes'].map(colecao => [
+      // Histórico e movimentações guardam o nome CARIMBADO no ato: não renomeia.
+      colecao, (colecao === "historico" || colecao === "movimentacoes" ? dados[colecao] || [] : nomesAtuais(dados[colecao], dados.pessoas)).filter(r => !fora.has(r.pessoaId)),
     ])),
   };
 }
