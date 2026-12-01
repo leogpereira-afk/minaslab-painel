@@ -11,7 +11,7 @@ import { ymdLocal } from "../../lib/format.js";
 
 const TIPOS = [
   "Ficha de Registro", "Kit Admissional", "Contrato de Trabalho", "ASO",
-  "NR / Certificado de Treinamento", "Ordem de Serviço SST", "Documentos Pessoais", "Outros",
+  "NR / Certificado de Treinamento", "Ordem de Serviço SST", "Documentos Pessoais", "Movimentação", "Outros",
 ];
 const ROTULOS = {
   nome:"Nome", cpf:"CPF", rg:"RG", dataNascimento:"Nascimento", admissao:"Admissão",
