@@ -82,3 +82,23 @@ test("casar com a ficha: sem acento, por palavras, e nunca no escuro", () => {
   assert.equal(casarPessoa("Joana Exemplo", fichas), null, "duas Joanas: ambíguo");
   assert.equal(casarPessoa("Pedro Nada", fichas), null);
 });
+
+test("quebra de página no meio de um evento: o cabeçalho da empresa não vira evento (caso INSS 11/2026)", () => {
+  const r = lerRelatorioFolha([
+    "0423 - M Lab Servicos Ltda | Pág.: 1",
+    "Relação de Eventos",
+    "Período: 11/2026 a 11/2026",
+    "0001 | - | Horas Normais",
+    "5 | Anderson de Sousa Almeida | 001 | 11/2026 | 05/12/2026 | 220,00 | 2.300,00",
+    "0302 | - | INSS",
+    "0423 - M Lab Servicos Ltda | Pág.: 2",
+    "5 | Anderson de Sousa Almeida | 001 | 11/2026 | 05/12/2026 | 9,00 | 182,68",
+    "1003 | - | Líquido Folha",
+    "5 | Anderson de Sousa Almeida | 001 | 11/2026 | 05/12/2026 | 0,00 | 2.117,32",
+  ]);
+  const p = r.pessoas[0];
+  assert.equal(p.eventos.length, 2);
+  assert.equal(p.eventos[1].descricao, "INSS");
+  assert.equal(p.eventos[1].tipo, "desconto");
+  assert.equal(p.confere, true);
+});
