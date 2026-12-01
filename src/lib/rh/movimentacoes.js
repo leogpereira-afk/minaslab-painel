@@ -50,7 +50,7 @@ const novoValor = (mov) => {
 
 /**
  * O que aplicar na ficha/férias/histórico ao concluir.
- * @returns {{acao:"ficha"|"desligar"|"ferias"|"ligarFerias"|"historico"|"nada", campo?:string,
+ * @returns {{acao:"ficha"|"desligar"|"ferias"|"ligarFerias"|"historico"|"nada"|"bloqueado", campo?:string,
  *   de?:any, atual?:any, para?:any, divergente:boolean, motivo?:string, feriasId?:string}}
  */
 export function planoAplicacao(mov, pessoa, { ferias = [] } = {}) {
@@ -68,8 +68,15 @@ export function planoAplicacao(mov, pessoa, { ferias = [] } = {}) {
   }
   if (mov.tipo === "ferias") {
     const { inicio, retorno } = mov.dados || {};
-    const igual = ferias.find((f) => f.pessoaId === pessoa?.id && f.status !== "cancelada" && f.inicio === inicio && f.retorno === retorno);
+    const daPessoa = ferias.filter((f) => f.pessoaId === pessoa?.id && f.status !== "cancelada");
+    const igual = daPessoa.find((f) => f.inicio === inicio && f.retorno === retorno);
     if (igual) return { acao: "ligarFerias", feriasId: igual.id, divergente: false };
+    // Spec: a sobreposição é conferida ao criar E ao aplicar (alguém pode ter
+    // lançado férias na aba Férias no meio do caminho).
+    const choque = daPessoa.find((f) => f.inicio && f.retorno && f.inicio < retorno && inicio < f.retorno);
+    if (choque) {
+      return { acao: "bloqueado", divergente: false, motivo: `Já existem férias de ${br(choque.inicio)} a ${br(choque.retorno)} que se sobrepõem a este período. Ajuste na aba Férias ou edite a movimentação.` };
+    }
     return { acao: "ferias", divergente: false };
   }
   return { acao: "historico", divergente: false };
@@ -135,4 +142,13 @@ export function textoDePara(mov) {
   }
   if (mov?.tipo === "rescisao") return d.data ? `desligamento em ${br(d.data)}` : "";
   return txt(d.descricao);
+}
+
+/** Trava por id: o mesmo clique duas vezes (ou dois cliques antes da recarga) não grava duas vezes. */
+export function criarTravaIds() {
+  const ocupados = new Set();
+  return {
+    pegar(id) { if (ocupados.has(id)) return false; ocupados.add(id); return true; },
+    soltar(id) { ocupados.delete(id); },
+  };
 }

@@ -220,6 +220,7 @@ function ModalEtapa({ acao, m, pessoa, ferias, salvando, aoConfirmar, aoFechar, 
             {plano.acao === "ligarFerias" && <>Essas férias já estão na aba Férias: só vou ligar as duas.</>}
             {plano.acao === "historico" && <>Entra no histórico da pessoa.</>}
             {plano.acao === "nada" && <>Nada muda na ficha: {plano.motivo}</>}
+            {plano.acao === "bloqueado" && <span className="text-bad-700">{plano.motivo}</span>}
           </div>
         )}
         {acao === "cancelar" && (
@@ -230,7 +231,7 @@ function ModalEtapa({ acao, m, pessoa, ferias, salvando, aoConfirmar, aoFechar, 
         )}
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="btn-outline" onClick={aoFechar}>Voltar</button>
-          <button type="submit" className="btn-primary" disabled={salvando || (acao === "cancelar" && !motivo.trim())}>
+          <button type="submit" className="btn-primary" disabled={salvando || (acao === "cancelar" && !motivo.trim()) || (acao === "aplicar" && plano?.acao === "bloqueado")}>
             {salvando ? "Gravando…" : acao === "cancelar" ? "Cancelar movimentação" : vaiAplicar ? "Gravar e aplicar" : "Gravar"}
           </button>
         </div>

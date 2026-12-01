@@ -55,7 +55,7 @@ import AbaExames from "../components/rh/AbaExames.jsx";
 import AbaVencimentos from "../components/rh/AbaVencimentos.jsx";
 import AbaFolhaPagamento from "../components/rh/AbaFolhaPagamento.jsx";
 import AbaMovimentacoes from "../components/rh/AbaMovimentacoes.jsx";
-import { TIPOS_MOV, ETAPAS_MOV, planoAplicacao, validarMovimentacao, prontaParaAplicar, contagensMov } from "../lib/rh/movimentacoes.js";
+import { TIPOS_MOV, ETAPAS_MOV, planoAplicacao, validarMovimentacao, prontaParaAplicar, contagensMov, criarTravaIds } from "../lib/rh/movimentacoes.js";
 
 // Todo campo da ficha nasce aqui: campo ausente no VAZIO chega `undefined` no
 // input e o React troca o campo de controlado para não controlado no meio da
@@ -563,6 +563,10 @@ export default function RH() {
      que vale, e sempre pelos caminhos de sempre (gravarFichaComHistorico,
      desligarPessoa, rh_ferias, rh_historico) — nunca uma segunda verdade. */
   const quem = () => sessao?.usuario || "";
+  // Uma movimentação por vez: o "salvando" volta a false no meio da aplicação
+  // (gravarFichaComHistorico solta o botão), e um segundo clique antes da
+  // recarga gravaria férias/histórico duas vezes (revisão final, 01/12/2026).
+  const travaMov = useRef(criarTravaIds());
   const lerPdf = (file) => new Promise((resolve, reject) => {
     const leitor = new FileReader();
     leitor.onerror = () => reject(new Error("Não foi possível ler o PDF."));
@@ -629,6 +633,14 @@ export default function RH() {
 
   // Aplica na ficha/férias/histórico. Só daqui a movimentação vira "concluida".
   const aplicarMovimentacao = async (movId, base) => {
+    if (!travaMov.current.pegar(movId)) return false;
+    try {
+      return await aplicarSemTrava(movId, base);
+    } finally {
+      travaMov.current.soltar(movId);
+    }
+  };
+  const aplicarSemTrava = async (movId, base) => {
     const mov = base || dados.movimentacoes.find((m) => m.id === movId);
     if (!mov || mov.aplicadaEm || mov.etapa === "concluida") {
       setAviso({ tipo: "erro", texto: "Esta movimentação já foi aplicada." });
@@ -642,6 +654,7 @@ export default function RH() {
     if (!pessoa) { setAviso({ tipo: "erro", texto: "Não achei a pessoa desta movimentação. Recarregue a tela." }); return false; }
     const plano = planoAplicacao(mov, pessoa, { ferias: dados.ferias });
     const rot = TIPOS_MOV[mov.tipo]?.rotulo || mov.tipo;
+    if (plano.acao === "bloqueado") { setAviso({ tipo: "erro", texto: plano.motivo }); return false; }
     if (plano.divergente && !window.confirm(
       `A ficha de ${pessoa.nome} mudou desde o pedido.\n\nNo pedido: ${plano.de ?? "sem registro"}\nNa ficha hoje: ${plano.atual ?? "sem registro"}\nNovo: ${plano.para}\n\nAplicar o novo valor mesmo assim?`
     )) return false;
@@ -697,33 +710,46 @@ export default function RH() {
     return true;
   };
 
-  const mudarEtapa = async (movId, etapa, { pdf, motivo } = {}) => {
+  const mudarEtapa = async (movId, etapa, opcoes = {}) => {
+    if (!travaMov.current.pegar(movId)) return false;
+    let gravada;
+    try {
+      gravada = await mudarEtapaSemTrava(movId, etapa, opcoes);
+    } finally {
+      travaMov.current.soltar(movId);
+    }
+    if (!gravada) return false;
+    recarregar();
+    // Assinou e a data já chegou: aplica em seguida (a tela já mostrou o de → para).
+    // A etapa JÁ foi gravada: o modal fecha mesmo se a aplicação não acontecer —
+    // ela fica em "Para aplicar hoje" para tentar de novo, sem regravar a etapa.
+    if (etapa === "assinada" && prontaParaAplicar(gravada, hojeISO)) await aplicarMovimentacao(gravada.id, gravada);
+    return true;
+  };
+  const mudarEtapaSemTrava = async (movId, etapa, { pdf, motivo } = {}) => {
     const mov = dados.movimentacoes.find((m) => m.id === movId);
-    if (!mov || ETAPAS_MOV[mov.etapa]?.final) { setAviso({ tipo: "erro", texto: "Esta movimentação já foi encerrada." }); return false; }
-    if (etapa === "cancelada" && !String(motivo || "").trim()) { setAviso({ tipo: "erro", texto: "Diga o motivo do cancelamento." }); return false; }
+    if (!mov || ETAPAS_MOV[mov.etapa]?.final) { setAviso({ tipo: "erro", texto: "Esta movimentação já foi encerrada." }); return null; }
+    if (mov.etapa === etapa) { setAviso({ tipo: "erro", texto: `Esta movimentação já está “${ETAPAS_MOV[etapa].rotulo}”. Recarregue a tela.` }); return null; }
+    if (etapa === "cancelada" && !String(motivo || "").trim()) { setAviso({ tipo: "erro", texto: "Diga o motivo do cancelamento." }); return null; }
     const pessoa = dados.pessoas.find((x) => x.id === mov.pessoaId) || { id: mov.pessoaId };
     const agora = new Date().toISOString();
     setSalvando(true);
-    let gravada;
     try {
       const docId = await enviarPdfMov(pessoa, pdf);
-      gravada = await salvar("rh_movimentacoes", {
+      const gravada = await salvar("rh_movimentacoes", {
         ...mov, etapa,
         ...(docId ? { docAssinadoId: docId } : {}),
         ...(etapa === "cancelada" ? { motivoCancelamento: String(motivo).trim() } : {}),
         historico: [...(mov.historico || []), { em: agora, por: quem(), etapa, obs: etapa === "cancelada" ? String(motivo).trim() : "" }],
       });
       setAviso((a) => (a?.tipo === "erro" ? a : { tipo: "ok", texto: `Movimentação agora está “${ETAPAS_MOV[etapa].rotulo}”.` }));
+      return gravada;
     } catch (e) {
       setAviso({ tipo: "erro", texto: e.message });
-      return false;
+      return null;
     } finally {
       setSalvando(false);
     }
-    // Assinou e a data já chegou: aplica em seguida (a tela já mostrou o de → para).
-    if (etapa === "assinada" && prontaParaAplicar(gravada, hojeISO)) return aplicarMovimentacao(gravada.id, gravada);
-    recarregar();
-    return true;
   };
 
   const reativarPessoa = () => {

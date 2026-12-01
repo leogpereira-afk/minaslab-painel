@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   TIPOS_MOV, ETAPAS_MOV, acoesDaEtapa, prontaParaAplicar, planoAplicacao,
-  validarMovimentacao, feriasComoRegistros, contagensMov, textoDePara,
+  validarMovimentacao, feriasComoRegistros, contagensMov, textoDePara, criarTravaIds,
 } from "./movimentacoes.js";
 
 const HOJE = "2026-12-01";
@@ -161,4 +161,28 @@ describe("textoDePara", () => {
   it("cargo", () => assert.equal(textoDePara({ tipo: "funcao", valorDe: "Auxiliar", dados: { cargo: "Analista" } }), "Auxiliar → Analista"));
   it("férias", () => assert.equal(textoDePara({ tipo: "ferias", dados: { inicio: "2027-01-05", retorno: "2027-01-25" } }), "05/01/2027 a 25/01/2027"));
   it("sem valor anterior", () => assert.equal(textoDePara({ tipo: "setor", valorDe: "", dados: { setor: "Coleta" } }), "→ Coleta"));
+});
+
+describe("revisão final", () => {
+  it("férias que se sobrepõem a outras já lançadas: bloqueado ao aplicar", () => {
+    const ferias = [{ id: "f1", pessoaId: "p1", inicio: "2027-01-10", retorno: "2027-01-20", status: "marcada" }];
+    const p = planoAplicacao({ tipo: "ferias", dados: { inicio: "2027-01-05", retorno: "2027-01-25" } }, { id: "p1" }, { ferias, historico: [] });
+    assert.equal(p.acao, "bloqueado");
+    assert.match(p.motivo, /10\/01\/2027/);
+  });
+  it("férias de outra pessoa ou canceladas não bloqueiam", () => {
+    const ferias = [
+      { id: "f1", pessoaId: "p2", inicio: "2027-01-10", retorno: "2027-01-20", status: "marcada" },
+      { id: "f2", pessoaId: "p1", inicio: "2027-01-10", retorno: "2027-01-20", status: "cancelada" },
+    ];
+    assert.equal(planoAplicacao({ tipo: "ferias", dados: { inicio: "2027-01-05", retorno: "2027-01-25" } }, { id: "p1" }, { ferias }).acao, "ferias");
+  });
+  it("trava por id: a segunda tentativa no mesmo id é recusada até soltar", () => {
+    const t = criarTravaIds();
+    assert.equal(t.pegar("m1"), true);
+    assert.equal(t.pegar("m1"), false);
+    assert.equal(t.pegar("m2"), true);
+    t.soltar("m1");
+    assert.equal(t.pegar("m1"), true);
+  });
 });
