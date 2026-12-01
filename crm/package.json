@@ -12,7 +12,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/manrope": "5.2.8",
     "@supabase/supabase-js": "2.116.0",
+    "html-to-image": "1.11.13",
     "lucide-react": "1.45.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
