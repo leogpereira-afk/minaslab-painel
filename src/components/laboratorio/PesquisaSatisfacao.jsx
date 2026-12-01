@@ -1,4 +1,4 @@
-// Laboratório › Qualidade › Pesquisa de satisfação (PG 012 · PSC).
+// Laboratório › Qualidade › Pesquisa de satisfação (PSC, rev. em satisfacao_config).
 // Mesma tela e mesmos dados do CRM (Pós-venda › Pesquisa de satisfação), mas pelo crachá do painel:
 // a Qualidade envia o link, acompanha NPS e médias, trata insatisfações (prazo 5 dias) e registra melhorias.
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -124,7 +124,7 @@ export default function PesquisaSatisfacao({ voltar, abrirEnvio = false }) {
         tratativa: t ? `${t.status} · prazo ${fmtData(t.prazo)}` : "", causa: t?.causa || "", acao: t?.acao || "", retorno: t?.retorno_cliente || "" };
     });
     baixarPlanilha({ nome: "pesquisa-satisfacao", colunas, linhas,
-      titulo: `Pesquisa de satisfação (PG 012) — ${rotPeriodo} · NPS ${sinal(npsDe(rPer))} · satisfação geral ${dec(geral)} · ${rPer.length} resposta(s) · taxa de resposta ${taxa ?? "—"}% · tratativas abertas ${abertas.length}` });
+      titulo: `PSC Pesquisa de satisfação rev. ${d.revisao || "01"} — ${rotPeriodo} · NPS ${sinal(npsDe(rPer))} · satisfação geral ${dec(geral)} · ${rPer.length} resposta(s) · taxa de resposta ${taxa ?? "—"}% · tratativas abertas ${abertas.length}` });
   }
 
   if (!dados && !erro) return <CarregandoModulo />;
@@ -137,7 +137,7 @@ export default function PesquisaSatisfacao({ voltar, abrirEnvio = false }) {
         {voltar && <button type="button" onClick={voltar} className="btn-ghost inline-flex items-center gap-1"><ArrowLeft className="h-4 w-4" aria-hidden /> Qualidade</button>}
         <div>
           <h2 className="font-display text-lg font-semibold text-slate-900">Pesquisa de satisfação de clientes</h2>
-          <p className="text-sm text-slate-500">PG 012 · PSC. Mesmos dados do CRM (Pós-venda › Pesquisa de satisfação).</p>
+          <p className="text-sm text-slate-500">PSC · Pesquisa de satisfação · Revisão {d.revisao || "01"}</p>
         </div>
         <div className="ml-auto flex items-center gap-2">
           <button type="button" onClick={carregar} className="btn-ghost" title="Atualizar"><RefreshCw className="h-4 w-4" aria-hidden /></button>
@@ -541,7 +541,7 @@ function EditorPerguntas({ perguntas, revisao, podeEscrever, aoMudar, avisar }) 
       <div className="card flex flex-wrap items-center gap-3 p-4">
         <ListChecks className="h-5 w-5 text-brand" aria-hidden />
         <div className="min-w-0 flex-1 text-sm">
-          <b className="block text-slate-900">Formulário PG 012 · revisão {revisao}</b>
+          <b className="block text-slate-900">PSC · Pesquisa de satisfação · Revisão {revisao}</b>
           <span className="text-slate-500">As mudanças valem para as próximas respostas (links já enviados também passam a mostrar as perguntas novas). Respostas antigas não mudam. A recomendação de 0 a 10 é fixa.</span>
         </div>
         {podeEscrever && <div className="flex items-center gap-2"><label className="text-sm text-slate-600" htmlFor="rev-pg012">Revisão</label><input id="rev-pg012" value={rev} onChange={(e) => setRev(e.target.value)} className="input w-20" /><button type="button" onClick={gravarRevisao} disabled={rev === revisao || !rev.trim()} className="btn-outline">Salvar revisão</button></div>}
