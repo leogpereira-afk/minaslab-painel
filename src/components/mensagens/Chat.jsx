@@ -1,7 +1,7 @@
 // Uma conversa aberta: mensagens, envio, tique de "visualizado" e participantes do grupo.
 // Atualiza sozinha a cada poucos segundos (só as mensagens novas, pela posição `seq`).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, CheckCheck, Loader2, Mic, PanelRight, Paperclip, Pencil, Reply, Send, Smile, Trash2, UserPlus, X } from "lucide-react";
+import { ArrowLeft, Check, CheckCheck, ClipboardList, Loader2, Mic, PanelRight, Paperclip, Pencil, Reply, Send, Smile, Trash2, UserPlus, X } from "lucide-react";
 import { clsx } from "clsx";
 import Avatar from "../tarefas/Avatar.jsx";
 import SobreConversa from "./SobreConversa.jsx";
@@ -17,6 +17,8 @@ import { inserirNoTexto } from "../../lib/emojis.js";
 import { ACEITAR_NO_INPUT_MENSAGEM, EXTENSOES_MENSAGEM, lerArquivoParaEnvio, problemaDoArquivo } from "../../lib/anexos.js";
 import { corDoAvatar, horaLocal } from "../../lib/tarefas.js";
 import { alternarReacaoLocal, aplicarAlteradas, comSeparadores, ehAudioMensagem, mesclarMensagens, quemViu, situacaoDaMensagem, ultimaEditavel } from "../../lib/mensagens.js";
+import { useNavigate } from "react-router-dom";
+import { tarefaMensagem } from "../../services/tarefas.js";
 import { avisarContador, conversaApagarMensagem, conversaEditarMensagem, conversaEnviar, conversaEnviarArquivo, conversaEnviarAudio, conversaObter, conversaReagir, conversaSilenciar } from "../../services/mensagens.js";
 
 const INTERVALO = 4000;
@@ -43,6 +45,9 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
   const ultimaSync = useRef(""); // hora do servidor na última consulta: traz as editadas/apagadas desde então
   const [editando, setEditando] = useState(null); // mensagem minha sendo editada
   const [respondendo, setRespondendo] = useState(null); // mensagem que está sendo respondida (citação)
+  // "Responder na tarefa": a próxima mensagem vai como comentário da tarefa (e volta aqui pelo servidor).
+  const [naTarefa, setNaTarefa] = useState(null); // { id, titulo }
+  const navigate = useNavigate();
 
   const aplicar = useCallback((r, { substituir }) => {
     if (r.agora) ultimaSync.current = r.agora;
@@ -68,7 +73,7 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
   }, [id, aplicar, aoMudou]);
 
   useEffect(() => {
-    setDados(null); setMensagens([]); setTexto(""); setErro(""); setEditando(null); setRespondendo(null); ultimaSeq.current = 0; ultimaSync.current = ""; colarNoFim.current = true;
+    setDados(null); setMensagens([]); setTexto(""); setErro(""); setEditando(null); setRespondendo(null); setNaTarefa(null); ultimaSeq.current = 0; ultimaSync.current = ""; colarNoFim.current = true;
     void carregar({ inicial: true });
     const t = setInterval(() => { if (!document.hidden) void carregar(); }, INTERVALO);
     const volta = () => { if (!document.hidden) void carregar(); };
@@ -100,6 +105,7 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
   const comecarResposta = (m) => {
     if (!m || m.apagada || m.seq == null) return;
     if (editando) { setEditando(null); setTexto(""); }
+    setNaTarefa(null);
     setRespondendo(m);
     requestAnimationFrame(() => campo.current?.focus());
   };
@@ -145,6 +151,22 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
     if (editando) { await salvarEdicao(); return; }
     const t = texto.trim();
     if (!t || enviando || !dados) return;
+    if (naTarefa) {
+      const tarefa = naTarefa;
+      const provisoria = { id: `local-${++contadorLocal}`, seq: null, autor: eu, tipo: "mensagem", texto: t, apagada: false, criadoEm: new Date().toISOString(), tarefa };
+      colarNoFim.current = true;
+      setMensagens((l) => [...l, provisoria]); setTexto(""); setNaTarefa(null); setEnviando(true);
+      try {
+        await tarefaMensagem(tarefa.id, t); // o servidor grava na tarefa e manda a cópia para esta conversa
+        await carregar();
+        setMensagens((l) => l.filter((m) => m.id !== provisoria.id));
+        aoMudou?.();
+      } catch (ex) {
+        setMensagens((l) => l.filter((m) => m.id !== provisoria.id));
+        setTexto(t); setNaTarefa(tarefa); setErro(ex.message);
+      } finally { setEnviando(false); campo.current?.focus(); }
+      return;
+    }
     const citada = respondendo;
     const provisoria = { id: `local-${++contadorLocal}`, seq: null, autor: eu, tipo: "mensagem", texto: t, apagada: false, criadoEm: new Date().toISOString(), resposta: citacaoLocal(citada) };
     colarNoFim.current = true;
@@ -313,6 +335,21 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
               <div onDoubleClick={() => { if (!m.apagada && m.seq != null) { window.getSelection?.()?.removeAllRanges?.(); void reagir(m, "👍"); } }} title={!m.apagada && m.seq != null ? "Dois cliques para curtir 👍" : undefined}
                 className={clsx("max-w-[78%] rounded-2xl px-3 py-1.5 text-sm shadow-sm", minha ? "rounded-br-md bg-sky-100 text-slate-900" : "rounded-bl-md bg-white text-slate-900", !minha && !m.apagada && mencionaUsuario(m.texto, eu, ehUsuario) && "bg-amber-50 ring-2 ring-amber-300", editando?.id === m.id && "ring-2 ring-sky-400")}>
                 {!minha && grupo && !mesmoAutor && <p className="text-xs font-semibold" style={{ color: corDoAvatar(m.autor) }}>{nomeDe(m.autor)}</p>}
+                {m.tarefa && !m.apagada && (
+                  <div className={clsx("mb-1 rounded-lg border-l-4 border-amber-400 px-2 py-1", minha ? "bg-white/60" : "bg-amber-50")}>
+                    <button type="button" className="flex w-full items-center gap-1.5 text-left text-xs font-semibold text-amber-900 hover:underline" title="Abrir a tarefa"
+                      onClick={() => navigate(`/tarefas?abrir=${encodeURIComponent(m.tarefa.id)}`)}>
+                      <ClipboardList size={13} className="shrink-0" aria-hidden="true" />
+                      <span className="min-w-0 truncate">Sobre a tarefa: {m.tarefa.titulo}</span>
+                    </button>
+                    {m.seq != null && (
+                      <button type="button" className="mt-0.5 text-[11px] font-medium text-sky-700 hover:underline"
+                        onClick={() => { setRespondendo(null); setEditando(null); setNaTarefa(m.tarefa); campo.current?.focus(); }}>
+                        Responder na tarefa
+                      </button>
+                    )}
+                  </div>
+                )}
                 {m.resposta && !m.apagada && <Citacao c={m.resposta} nomeDe={nomeDe} eu={eu} minha={minha} aoClicar={() => irParaMensagem(m.resposta.id)} />}
                 {m.apagada ? <p className="italic text-slate-400">Mensagem apagada</p> : <>{m.anexo && <AnexoMensagem conversaId={id} mensagem={m} minha={minha} />}{m.texto && <TextoRico texto={m.texto} nomeDe={nomeDe} ehUsuario={ehUsuario} eu={eu} className={m.anexo ? "mt-1.5" : undefined} />}</>}
                 {!m.apagada && <ReacoesMensagem reacoes={dados.reacoes?.[m.id]} eu={eu} nomes={dados.nomes || {}} aoAlternar={(e) => reagir(m, e)} minha={minha} />}
@@ -331,6 +368,13 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
       </div>
 
       {erro && <div role="alert" className="border-t bg-red-50 px-3 py-2 text-sm text-red-700" style={{ borderColor: "var(--hairline)" }}>{erro}</div>}
+      {naTarefa && !editando && (
+        <div className="flex items-center gap-2 border-t bg-amber-50 px-3 py-1.5" style={{ borderColor: "var(--hairline)" }} role="status">
+          <ClipboardList size={14} className="shrink-0 text-amber-700" aria-hidden="true" />
+          <p className="min-w-0 flex-1 truncate text-xs text-amber-900">Respondendo na tarefa <b>{naTarefa.titulo}</b> — vai para a tarefa e aparece aqui também.</p>
+          <button type="button" className="rounded p-1 text-slate-500 hover:bg-amber-100" onClick={() => setNaTarefa(null)} aria-label="Cancelar resposta na tarefa" title="Cancelar"><X size={14} /></button>
+        </div>
+      )}
       {respondendo && !editando && (
         <div className="flex items-center gap-2 border-t bg-white px-3 py-1.5" style={{ borderColor: "var(--hairline)" }} role="status">
           <Reply size={14} className="shrink-0 text-sky-700" aria-hidden="true" />
@@ -355,7 +399,7 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
             {!compacto && anexarEmoji}
             <EditorMensagem campo={campo} texto={texto} setTexto={setTexto} aoEnviar={() => void enviar()} aoColarArquivos={(f) => void enviarArquivos(f)}
               pessoas={pessoas} grupo={grupo} nomeDe={nomeDe} ehUsuario={ehUsuario} eu={eu} desabilitado={enviando} compacto={compacto}
-              aoCancelar={editando ? cancelarEdicao : respondendo ? cancelarResposta : null} aoSetaCima={() => comecarEdicao(ultimaEditavel(mensagens, eu))}>
+              aoCancelar={editando ? cancelarEdicao : naTarefa ? () => setNaTarefa(null) : respondendo ? cancelarResposta : null} aoSetaCima={() => comecarEdicao(ultimaEditavel(mensagens, eu))}>
               {compacto && <><span className="mx-1 h-4 w-px bg-slate-200" aria-hidden="true" />{anexarEmoji}</>}
             </EditorMensagem>
             {editando

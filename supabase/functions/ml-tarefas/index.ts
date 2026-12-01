@@ -463,6 +463,41 @@ async function checklist(c: Ctx, b: any) {
   return { ok: true, checklist: data ?? [] };
 }
 
+// Comentário de tarefa também vai para o Mensagens: na conversa direta entre quem escreveu e
+// cada envolvido, com o cartão "Sobre a tarefa" (tarefa_id/tarefa_titulo). No lugar do sino.
+async function espelharNoMessenger(c: Ctx, a: { t: Tarefa; participantes: string[]; observadores: string[] }, texto: string) {
+  const para = envolvidos(a).filter((u) => u && u !== c.eu && c.nomes.has(u));
+  for (const com of para) {
+    try {
+      const chave = [c.eu, com].sort().join("|");
+      let { data: conv, error } = await sb.from("ml_conversas").select("id,apagada").eq("chave_direta", chave).maybeSingle();
+      if (error) throw error;
+      if (!conv) {
+        const r = await sb.from("ml_conversas").insert({ tipo: "direta", chave_direta: chave, criador: c.eu }).select("id,apagada").single();
+        if (r.error) throw r.error;
+        conv = r.data;
+        const m = await sb.from("ml_conversa_membros").insert([{ conversa_id: conv.id, usuario: c.eu }, { conversa_id: conv.id, usuario: com }]);
+        if (m.error) throw m.error;
+      } else {
+        if (conv.apagada) await sb.from("ml_conversas").update({ apagada: false }).eq("id", conv.id);
+        for (const usuario of [c.eu, com]) {
+          await sb.from("ml_conversa_membros").upsert({ conversa_id: conv.id, usuario, saiu_em: null }, { onConflict: "conversa_id,usuario" });
+        }
+      }
+      const { data: msg, error: e2 } = await sb.from("ml_conversa_mensagens")
+        .insert({ conversa_id: conv.id, autor: c.eu, tipo: "mensagem", texto, tarefa_id: a.t.id, tarefa_titulo: a.t.titulo.slice(0, 200) })
+        .select("seq,criado_em").single();
+      if (e2) throw e2;
+      await sb.from("ml_conversas").update({ ultima_msg_em: msg.criado_em, ultima_msg_texto: `📋 ${texto}`.replace(/\s+/g, " ").slice(0, 140), ultima_msg_autor: c.eu }).eq("id", conv.id);
+      await sb.from("ml_conversa_membros").update({ lido_ate: Number(msg.seq) }).eq("conversa_id", conv.id).eq("usuario", c.eu);
+    } catch (e) {
+      // Se o Mensagens falhar, o aviso volta para o sino: ninguém fica sem saber.
+      console.error("tarefa→messenger", e);
+      await notificar(c, [com], { tipo: "tarefa_mensagem", titulo: `${nomeDe(c, c.eu)} comentou em "${a.t.titulo}"`.slice(0, 160), corpo: texto.slice(0, 140), tarefaId: a.t.id });
+    }
+  }
+}
+
 async function mensagem(c: Ctx, b: any) {
   const a = await carregarTarefa(c, b.id);
   const texto = txt(b.texto).slice(0, 5000);
@@ -471,7 +506,7 @@ async function mensagem(c: Ctx, b: any) {
   if (error) throw error;
   await sb.from("ml_tarefa_leituras").upsert({ tarefa_id: a.t.id, usuario: c.eu, visto_em: new Date().toISOString() }, { onConflict: "tarefa_id,usuario" });
   await tocar(a.t.id);
-  await notificar(c, envolvidos(a), { tipo: "tarefa_mensagem", titulo: `${nomeDe(c, c.eu)} comentou em "${a.t.titulo}"`.slice(0, 160), corpo: texto.slice(0, 140), tarefaId: a.t.id });
+  await espelharNoMessenger(c, a, texto);
   return { ok: true, mensagem: data };
 }
 
