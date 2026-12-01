@@ -6,6 +6,7 @@ import { Fragment, useMemo, useState } from "react";
 import { useBase, useCRM } from "../hooks/base.jsx";
 import { Card, Chip, Kpi, Cabecalho, Abas, Modal, Paginacao, usePaginacao } from "../components/ui.jsx";
 import { comissoesCRM } from "../services/crm.js";
+import RelatorioComissao from "../components/RelatorioComissao.jsx";
 import { brl, dataCurta, hojeBR, mesLongo, mesAtual, nomeProprio } from "../lib/format.js";
 import { validarColaborador, taxaAtual, centavos } from "../lib/comissoes.js";
 import {
@@ -170,6 +171,7 @@ function Extrato({ conta, gravar, nomeDe }) {
   const [aberta, setAberta] = useState("");
   const [desmarcadas, setDesmarcadas] = useState(() => new Set());
   const [pagando, setPagando] = useState(false);
+  const [relatorio, setRelatorio] = useState(false);
   const [ver, setVer] = useState("propostas");
   const q = busca.trim().toLowerCase();
   const f = FILTROS.find((x) => x[0] === filtro)[2];
@@ -265,11 +267,15 @@ function Extrato({ conta, gravar, nomeDe }) {
       )}
       <Paginacao pag={pag} rotulo="propostas" />
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "12px 20px 18px", flexWrap: "wrap", alignItems: "center" }}>
-        <button type="button" className="btn claro mini" onClick={() => baixar(`comissao-${nomeCurto(c.nome).replace(/\s+/g, "-").toLowerCase()}.csv`, csvExtrato(lista, `Comissão por proposta · ${nomeCurto(c.nome)}`))}>Baixar Excel</button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className="btn claro mini" onClick={() => baixar(`comissao-${nomeCurto(c.nome).replace(/\s+/g, "-").toLowerCase()}.csv`, csvExtrato(lista, `Comissão por proposta · ${nomeCurto(c.nome)}`))}>Baixar Excel</button>
+          <button type="button" className="btn claro mini" onClick={() => setRelatorio(true)}>Relatório para o colaborador</button>
+        </div>
         <button type="button" className="btn" disabled={!pagaveis.length} onClick={() => setPagando(true)}>Registrar pagamento de {brl(totalSel)} ({pagaveis.length} proposta{pagaveis.length === 1 ? "" : "s"})</button>
       </div>
       </>}
       {linhaAberta && <DetalheProposta l={linhaAberta} nomeDe={nomeDe} aoFechar={() => setAberta("")} />}
+      {relatorio && <RelatorioComissao c={c} ex={ex} aoFechar={() => setRelatorio(false)} />}
       {pagando && <RegistrarPagamento colab={c} linhas={pagaveis} total={totalSel} gravar={gravar} aoFechar={() => setPagando(false)} />}
     </Card>
   );
