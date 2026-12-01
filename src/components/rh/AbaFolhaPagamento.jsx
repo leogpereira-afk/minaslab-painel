@@ -19,7 +19,7 @@ import { linhasDoPdf } from "../../lib/rh/folhaPdf.js";
 import { COLECAO_FOLHA, CONSUMO_PADRAO, EMPRESAS, FATOR_ENCARGOS_CLT, camposDaFichaPeloHolerite, distribuirRelatorio, idDaLinha, idDoMes, linhaDaFolha, moeda, totaisDaFolha } from "../../lib/rh/folhaPagamento.js";
 import { COLECAO_COMISSOES } from "../../lib/recibosComissao.js";
 import { coletoresSemFicha } from "../../lib/rh/coletasComissao.js";
-import { coletasComissionadas } from "../../services/coletasComissao.js";
+import { coletasComissionadas, kmPeloEndereco } from "../../services/coletasComissao.js";
 import { marcosDaFicha } from "./uteis.js";
 
 const n2 = (v) => Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -406,6 +406,14 @@ function JanelaPessoa({ ficha, registro, contexto, competencia, editavel, aoFech
   }));
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
+  // Km pelo mapa (Google): só sugere; a pessoa clica em "Usar" para trocar.
+  const [mapa, setMapa] = useState({ estado: "", km: null, erro: "" });
+  const calcularKm = async () => {
+    setMapa({ estado: "calculando", km: null, erro: "" });
+    try { setMapa({ estado: "ok", km: await kmPeloEndereco(ficha.id), erro: "" }); }
+    catch (ex) { setMapa({ estado: "erro", km: null, erro: ex.message }); }
+  };
+  const n1 = (v) => String(v).replace(".", ",");
   const campo = (k) => (e) => setF((v) => ({ ...v, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
   const km = (s) => (String(s).trim() === "" ? "" : Number(String(s).replace(",", ".")));
 
@@ -505,6 +513,18 @@ function JanelaPessoa({ ficha, registro, contexto, competencia, editavel, aoFech
               <label className="text-xs text-slate-600">Km ida<input className="input mt-1" inputMode="decimal" value={f.kmIda} disabled={!editavel} onChange={campo("kmIda")} /></label>
               <label className="text-xs text-slate-600">Km volta<input className="input mt-1" inputMode="decimal" value={f.kmVolta} disabled={!editavel} onChange={campo("kmVolta")} /></label>
               <label className="text-xs text-slate-600">Veículo<select className="select mt-1 block w-full" value={f.veiculo} disabled={!editavel} onChange={campo("veiculo")}><option>Moto</option><option>Carro</option></select></label>
+            </div>
+            <div className="mt-2 text-xs">
+              {mapa.estado === "" && <button type="button" className="font-medium text-teal-800 hover:underline" onClick={calcularKm}>Calcular km pelo endereço da ficha</button>}
+              {mapa.estado === "calculando" && <span className="flex items-center gap-1 text-slate-500"><Loader2 size={12} className="animate-spin" />Calculando no mapa…</span>}
+              {mapa.estado === "erro" && <span className="text-red-700">{mapa.erro} <button type="button" className="ml-1 font-medium text-teal-800 hover:underline" onClick={calcularKm}>Tentar de novo</button></span>}
+              {mapa.estado === "ok" && (
+                <span className="text-slate-700">
+                  Pelo mapa (carro): ida <b>{n1(mapa.km.kmIda)} km</b>, volta <b>{n1(mapa.km.kmVolta)} km</b>
+                  {editavel && <button type="button" className="ml-2 font-medium text-teal-800 hover:underline" onClick={() => setF((v) => ({ ...v, kmIda: mapa.km.kmIda, kmVolta: mapa.km.kmVolta }))}>Usar</button>}
+                  <span className="block text-slate-500">{mapa.km.endereco}</span>
+                </span>
+              )}
             </div>
             <p className="mt-2 text-xs text-slate-500">
               Conta: {l.dias} dias com batida no Ponto × gasolina {contexto.mes.gasolina ? moeda(contexto.mes.gasolina) : "(informe na tela)"} · {f.veiculo === "Carro" ? CONSUMO_PADRAO.carro : CONSUMO_PADRAO.moto} km/l = <b>{moeda(l.ajudaCalculada)}</b>
