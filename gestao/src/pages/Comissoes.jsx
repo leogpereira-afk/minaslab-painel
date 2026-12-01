@@ -233,7 +233,7 @@ function Extrato({ conta, gravar, nomeDe }) {
           <table>
             <thead><tr>
               <th style={{ width: 32 }} />
-              <th>Proposta</th><th style={D}>Valor</th><th style={D}>OS faturadas</th><th style={D}>Comissão liberada</th><th style={D}>{mesPago ? "Pago no mês" : "Já pago"}</th><th>Pagamento</th>
+              <th>Proposta</th><th style={D}>Valor da proposta</th><th style={{ minWidth: 170 }}>OS geradas</th><th style={D}>Faturado (NF)</th><th style={D}>Comissão liberada</th><th style={D}>{mesPago ? "Pago no mês" : "Já pago"}</th><th>Pagamento</th>
             </tr></thead>
             <tbody>
               {pag.itens.map((l) => {
@@ -250,8 +250,9 @@ function Extrato({ conta, gravar, nomeDe }) {
                       </div>
                       <div className="suave peq" title={l.cliente} style={{ maxWidth: 260, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.cliente || "—"}</div>
                     </td>
-                    <td className="tnum" style={D}>{brl(l.valorProposta)}</td>
-                    <td className="tnum" style={D}>{vivas.length ? <>{fat} de {vivas.length}<div className="suave peq">{brl(l.faturado)}</div></> : <span className="suave">—</span>}</td>
+                    <td className="tnum" style={D}>{brl(l.valorProposta)}{l.valorProposta > 0 && <div className="suave peq" style={{ whiteSpace: "nowrap" }}>comissão até {brl(centavos(l.valorProposta * (l.os.find((o) => o.pct)?.pct || 1) / 100))}</div>}</td>
+                    <td><ProgressoProposta l={l} n={vivas.length} /></td>
+                    <td className="tnum" style={D}>{vivas.length ? <>{brl(l.faturado)}<div className="suave peq" style={{ whiteSpace: "nowrap" }}>{fat} de {vivas.length} com NF</div></> : <span className="suave">—</span>}</td>
                     <td className="tnum" style={D}>{brl(l.gerada)}</td>
                     <td className="tnum" style={D}>{mesPago ? <>{brl(pagoNoMes(l))}<div className="suave peq">total {brl(l.pago)}</div></> : brl(l.pago)}</td>
                     <td><Chip tom={s.tom}>{s.rotulo}</Chip>{s.sub && <div className="suave peq" style={{ marginTop: 2 }}>{s.sub}</div>}</td>
@@ -274,6 +275,66 @@ function Extrato({ conta, gravar, nomeDe }) {
   );
 }
 
+/** Quanto da proposta já virou OS: valor, barrinha e quanto falta (ou passou). */
+function ProgressoProposta({ l, n }) {
+  if (!n) return <span className="suave peq">nenhuma OS ainda</span>;
+  const total = l.valorProposta > 0 ? l.valorProposta : 0;
+  const pct = total ? Math.round((l.geradas / total) * 100) : 0;
+  const acima = l.excedente > 0.005;
+  return (
+    <div className="peq" style={{ display: "grid", gap: 3 }}>
+      <div className="tnum" style={{ whiteSpace: "nowrap" }}><b>{brl(l.geradas)}</b>{total ? <span className="suave"> de {brl(total)}</span> : null}</div>
+      {total > 0 && <div style={{ height: 6, borderRadius: 3, background: "#e5e7eb", overflow: "hidden" }} aria-hidden="true">
+        <div style={{ width: `${Math.min(100, pct)}%`, height: "100%", background: acima ? "#f59e0b" : pct >= 100 ? "#16a34a" : "var(--marca-500, #0d9488)" }} />
+      </div>}
+      <div className={acima ? undefined : "suave"} style={acima ? { color: "var(--alerta, #b45309)" } : undefined}>
+        {n} OS · {!total ? "proposta sem valor no CRM" : acima ? `${brl(l.excedente)} acima, sem comissão` : l.faltaGerar > 0.005 ? `${pct}%, falta ${brl(l.faltaGerar)}` : "100%, completa"}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Barra do limite: a comissão da proposta vai até 1% do valor negociado e é
+ * paga aos poucos, conforme as OS são faturadas. Mostra quanto do máximo já
+ * foi pago, está liberado, está previsto e quanto ainda pode vir.
+ */
+function LimiteDaProposta({ l }) {
+  const pct = l.os.find((o) => o.pct)?.pct || 1;
+  if (!(l.valorProposta > 0)) return <div className="suave peq">Proposta sem valor no CRM: a comissão não tem limite (1% de cada OS faturada).</div>;
+  const maximo = centavos((l.valorProposta * pct) / 100);
+  const paga = Math.min(l.pago, l.gerada);
+  const partes = [
+    { k: "paga", rot: "Já paga", v: paga, cor: "#16a34a" },
+    { k: "apagar", rot: "Liberada, a pagar", v: l.aPagar, cor: "var(--marca-500, #0d9488)" },
+    { k: "prevista", rot: "Prevista (OS sem NF)", v: l.previsao, cor: "#f59e0b" },
+  ];
+  const usado = centavos(partes.reduce((s, p) => s + p.v, 0));
+  const resta = centavos(Math.max(0, maximo - usado));
+  partes.push({ k: "resta", rot: l.encerrada ? "Não conta (desligamento)" : "Ainda pode vir (OS a gerar)", v: resta, cor: "#e5e7eb" });
+  const w = (v) => `${maximo > 0 ? Math.min(100, (v / maximo) * 100) : 0}%`;
+  return (
+    <div style={{ border: "1px solid var(--linha)", borderRadius: 12, padding: "12px 14px", display: "grid", gap: 8 }}>
+      <div className="peq">
+        <b>Comissão desta proposta: até {brl(maximo)}</b> <span className="suave">({pct}% de {brl(l.valorProposta)} negociados). É paga aos poucos, conforme cada OS é faturada, até chegar nesse valor.</span>
+      </div>
+      <div style={{ display: "flex", height: 12, borderRadius: 6, overflow: "hidden", background: "#e5e7eb" }} aria-hidden="true">
+        {partes.filter((p) => p.v > 0).map((p) => <div key={p.k} style={{ width: w(p.v), background: p.cor }} title={`${p.rot}: ${brl(p.v)}`} />)}
+      </div>
+      <div className="peq" style={{ display: "flex", gap: "4px 18px", flexWrap: "wrap" }}>
+        {partes.map((p) => (
+          <span key={p.k} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <span style={{ width: 10, height: 10, borderRadius: 3, background: p.cor, display: "inline-block" }} />
+            {p.rot}: <b className="tnum">{brl(p.v)}</b>
+          </span>
+        ))}
+      </div>
+      {resta > 0.005 && !l.encerrada && <div className="suave peq">Faltam {brl(l.faltaGerar)} da proposta virar OS. Cada OS nova libera {pct}% do valor dela quando a NF sair, até completar {brl(maximo)}.</div>}
+      {l.excedente > 0.005 && <div className="peq" style={{ color: "var(--alerta, #b45309)" }}>As OS já passaram {brl(l.excedente)} do valor negociado. O que passou não gera comissão, a não ser que o valor total seja corrigido na origem (aditivo ou contrato mensal).</div>}
+    </div>
+  );
+}
+
 /** Janela da proposta: pode pagar? quanto? por quê? (OS por OS e os pagamentos). */
 function DetalheProposta({ l, nomeDe, aoFechar }) {
   const s = situacaoPagamento(l);
@@ -286,6 +347,8 @@ function DetalheProposta({ l, nomeDe, aoFechar }) {
     else pagamentoOS.set(o.id, l.encerrada ? "encerrada" : "apagar");
   }
   const vivas = l.os.filter((o) => !o.cancelada);
+  const acumulado = new Map();
+  { let soma = 0; for (const o of vivas) { soma = centavos(soma + o.valor); acumulado.set(o.id, soma); } }
   const resposta = l.encerrada ? { tom: "neutro", txt: <>Comissão <b>encerrada</b> pelo desligamento{l.naoPago > 0 ? <>: {brl(l.naoPago)} não pagos não contam</> : null}.</> }
     : l.quitada ? { tom: "ok", txt: <>Proposta <b>já paga</b> antes do sistema (histórico). Nada a pagar.</> }
     : l.aPagar > 0 ? { tom: "marca", txt: <><b>Pode liberar o pagamento: {brl(l.aPagar)}.</b> {[...pagamentoOS.values()].filter((x) => x !== "paga").length} OS faturada(s), com NF emitida, ainda sem comissão paga.{l.semNF > 0 ? <> Outras OS ainda aguardam faturar ({brl(l.previsao)} quando a NF sair).</> : null}</> }
@@ -321,16 +384,18 @@ function DetalheProposta({ l, nomeDe, aoFechar }) {
           <Num rot="Comissão liberada" v={brl(l.gerada)} sub={`já paga ${brl(l.pago)}`} />
           <Num rot="Situação" v={<Chip tom={s.tom}>{s.rotulo}</Chip>} />
         </div>
+        {!l.quitada && <LimiteDaProposta l={l} />}
         <div className="tabela-caixa tabela-comissao" style={{ border: "1px solid var(--linha)", borderRadius: 10 }}>
           <table>
-            <thead><tr><th>OS</th><th>Gerada em</th><th style={D}>Valor</th><th>Faturamento</th><th style={D}>Comissão</th><th>Pagamento</th></tr></thead>
+            <thead><tr><th>OS</th><th>Gerada em</th><th style={D}>Valor</th><th style={D} title="Quanto da proposta já virou OS, somando esta">Acumulado na proposta</th><th>Faturamento</th><th style={D}>Comissão</th><th>Pagamento</th></tr></thead>
             <tbody>
-              {l.os.length === 0 && <tr><td colSpan={6} className="suave">Nenhuma OS gerada ainda para esta proposta.</td></tr>}
+              {l.os.length === 0 && <tr><td colSpan={7} className="suave">Nenhuma OS gerada ainda para esta proposta.</td></tr>}
               {l.os.map((o) => (
                 <tr key={o.id} style={o.cancelada ? { opacity: 0.55 } : undefined}>
                   <td className="tnum">{o.os}<div className="suave peq" style={{ maxWidth: 220, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={o.servico}>{o.servico}</div></td>
                   <td className="tnum peq">{dataCurta(o.dataOs)}</td>
                   <td className="tnum" style={D}>{brl(o.valor)}</td>
+                  <td className="tnum peq" style={D}>{o.cancelada ? "—" : <>{brl(acumulado.get(o.id))}{l.valorProposta > 0 ? <span className="suave"> de {brl(l.valorProposta)}</span> : null}</>}</td>
                   <td>{faturamento(o)}</td>
                   <td className="tnum" style={D}>{o.faturada ? brl(o.comissao) : o.cancelada ? "—" : <span className="suave">{brl(o.prevista || 0)} prevista</span>}{o.excedente > 0.005 ? <div className="peq" style={{ color: "var(--alerta, #b45309)" }} title="A comissão é limitada ao valor da proposta">{brl(o.excedente)} acima da proposta, sem comissão</div> : null}</td>
                   <td>{pagamento(o)}</td>
