@@ -202,6 +202,8 @@ export function linhaDaFolha({ ficha, competencia, registro = {}, mes = {}, pont
     bonus, ajustes, ajustesLista: registro.ajustes || [], bonusLista: registro.bonus || [], comissaoManualLista: registro.comissaoManual || [],
     totalMinasLab, pagarMLab, total, comEncargos, semEncargos, semEncargosSempre,
     foraDaFolha: registro.foraDaFolha === true, motivoFora: registro.motivoFora || "",
+    // Marcado por quem lança, ao terminar o colaborador no mês (01/12/2026).
+    concluido: registro.concluido === true, concluidoEm: registro.concluido === true ? registro.concluidoEm || "" : "",
     holerite, fgts: arred(Object.values(holerites).reduce((s, h) => s + (h.fgts || 0), 0)),
   };
 }
@@ -216,6 +218,7 @@ export function totaisDaFolha(todas = []) {
     divergencias: linhas.filter((l) => ["divergencia", "leitura"].includes(l.holerite.situacao)).length,
     aguardando: linhas.filter((l) => l.holerite.situacao === "aguardando").length,
     fora: todas.length - linhas.length,
+    concluidos: linhas.filter((l) => l.concluido).length,
   };
 }
 

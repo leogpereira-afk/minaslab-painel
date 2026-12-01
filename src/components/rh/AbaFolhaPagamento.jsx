@@ -200,13 +200,14 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
         { chave: "bonus", rotulo: "Bônus", tipo: "dinheiro" }, { chave: "ajustes", rotulo: "Ajustes", tipo: "dinheiro" }, { chave: "extras", rotulo: "Total de extras", tipo: "dinheiro" }, { chave: "motivos", rotulo: "Motivos (bônus, comissão manual, ajustes)" },
         { chave: "totalMinasLab", rotulo: "Total MinasLab", tipo: "dinheiro" }, { chave: "pagarMLab", rotulo: "Pagar pela M Lab", tipo: "dinheiro" },
         { chave: "total", rotulo: "Total geral", tipo: "dinheiro" }, { chave: "comEncargos", rotulo: "Total com encargos", tipo: "dinheiro" },
-        { chave: "holerite", rotulo: "Holerite" },
+        { chave: "holerite", rotulo: "Holerite" }, { chave: "lancamento", rotulo: "Lançamento" },
       ],
       linhas: [...naFolha.map((l) => ({
         ...l, liquido: l.liquidoHolerite ?? "", dias: l.diasPagar ?? 30, banco: l.bancoMin === null ? "" : horas(l.bancoMin), hePagas: l.heMin ? hhmm(l.heMin) : "",
         motivos: [...l.bonusLista.map((a) => `bônus ${n2(a.valor)} ${a.motivo}`), ...l.comissaoManualLista.map((a) => `comissão ${n2(a.valor)} ${a.motivo}`), ...l.ajustesLista.map((a) => `ajuste ${n2(a.valor)} ${a.motivo}`)].join("; "),
         holerite: [SITUACAO[l.holerite.situacao][0], ...l.holerite.avisos].join(" — "),
-      })), { nome: "Total da folha", ...t, dias: "", liquido: "", banco: "", hePagas: "", motivos: "", holerite: "" }],
+        lancamento: l.concluido ? "Concluído" : "Pendente",
+      })), { nome: "Total da folha", ...t, dias: "", liquido: "", banco: "", hePagas: "", motivos: "", holerite: "", lancamento: `${t.concluidos} de ${t.pessoas} concluídos` }],
     });
   }
 
@@ -217,7 +218,7 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
   const divergentes = naFolha.filter((l) => l.holerite.avisos.length);
   const ultimaImport = (mes?.importacoes || []).at(-1);
   // Extras = hora extra + ajuda de custo + comissão + bônus + ajustes. O detalhe fica na janela da pessoa.
-  const COLS = ["Colaborador", "Vínculo", "Paga", "Salário", "Líquido holerite", "Banco de horas", "Extras", "Total MinasLab", "Pagar M Lab", "Total", "Com encargos", "Holerite", ""];
+  const COLS = ["Colaborador", "Vínculo", "Paga", "Salário", "Líquido holerite", "Banco de horas", "Extras", "Total MinasLab", "Pagar M Lab", "Total", "Com encargos", "Holerite", "Lançamento", ""];
   const composicao = (l) => [["Hora extra", l.he], ["Ajuda de custo", l.ajuda], ["Comissão", l.comissao], ["Bônus", l.bonus], ["Ajustes", l.ajustes]].filter(([, v]) => v).map(([r, v]) => `${r} ${n2(v)}`).join(" · ");
 
   return (
@@ -296,6 +297,7 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
                       <td className="px-2 py-2 text-right font-semibold tabular-nums">{n2(l.total)}</td>
                       <td className="px-2 py-2 text-right tabular-nums">{n2(l.comEncargos)}{l.vinculo === "CLT" && l.semEncargos && <span className="block text-[11px] text-amber-700">sem encargos</span>}</td>
                       <td className="px-2 py-2">{l.holerite.situacao === "nao_se_aplica" ? <span className="text-xs text-slate-500">não se aplica</span> : <span className={clsx("rounded-full px-2 py-0.5 text-xs font-semibold", cor)}>{rotulo}</span>}</td>
+                      <td className="px-2 py-2">{l.concluido ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800" title={l.concluidoEm ? `em ${new Date(l.concluidoEm).toLocaleString("pt-BR")}` : undefined}>Concluído</span> : <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">Pendente</span>}</td>
                       <td className="px-1 py-2 text-slate-400"><ChevronRight size={16} aria-hidden="true" /></td>
                     </tr>
                   );
@@ -307,7 +309,9 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
                   <td className="px-2 py-2.5 text-right tabular-nums">{n2(t.salarioMes)}</td>
                   <td colSpan={2} />
                   {[t.extras, t.totalMinasLab, t.pagarMLab, t.total, t.comEncargos].map((v, i) => <td key={i} className="px-2 py-2.5 text-right tabular-nums">{n2(v)}</td>)}
-                  <td colSpan={2} />
+                  <td />
+                  <td className="px-2 py-2.5 text-xs font-semibold">{t.concluidos} de {t.pessoas}</td>
+                  <td />
                 </tr>
               </tfoot>
             </table>
@@ -403,6 +407,7 @@ function JanelaPessoa({ ficha, registro, contexto, competencia, editavel, aoFech
     bonus: registro.bonus || [], comissaoManual: registro.comissaoManual || [], ajustes: registro.ajustes || [],
     foraDaFolha: registro.foraDaFolha === true, motivoFora: registro.motivoFora || "",
     semEncargosMes: registro.semEncargos === true, semEncargosSempre: ficha.semEncargos === true,
+    concluido: registro.concluido === true,
   }));
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
@@ -429,6 +434,8 @@ function JanelaPessoa({ ficha, registro, contexto, competencia, editavel, aoFech
     bonus: f.bonus, comissaoManual: f.comissaoManual, ajustes: f.ajustes,
     foraDaFolha: f.foraDaFolha, motivoFora: f.foraDaFolha ? String(f.motivoFora).trim() : "",
     semEncargos: f.semEncargosMes,
+    concluido: f.concluido,
+    concluidoEm: f.concluido ? (registro.concluido === true && registro.concluidoEm ? registro.concluidoEm : new Date().toISOString()) : "",
   };
   // Prévia ao vivo: a mesma conta da tabela, com o que está digitado na janela.
   const l = linhaDaFolha({ ...contexto, ficha: { ...ficha, ...camposFicha }, registro: novoRegistro });
@@ -589,6 +596,11 @@ function JanelaPessoa({ ficha, registro, contexto, competencia, editavel, aoFech
           <Linha rotulo="Pagar pela M Lab" valor={moeda(l.pagarMLab)} />
           <Linha rotulo="Total" valor={moeda(l.total)} forte />
           <Linha rotulo="Com encargos" valor={moeda(l.comEncargos)} />
+          <label className={clsx("mt-3 flex items-center gap-2 rounded-lg border px-2 py-2 text-sm font-medium", f.concluido ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-slate-200 bg-white text-slate-800")}>
+            <input type="checkbox" className="h-5 w-5 accent-emerald-700" checked={f.concluido} disabled={!editavel} onChange={campo("concluido")} />
+            Lançamentos concluídos
+          </label>
+          <p className="mt-1 text-[11px] text-slate-500">Marque ao terminar este colaborador no mês. Na tabela fica “Concluído”.</p>
           {erro && <p role="alert" className="mt-2 text-sm text-red-700">{erro}</p>}
           <div className="mt-3 flex gap-2">
             <button type="button" className="btn-outline flex-1" onClick={aoFechar}>{editavel ? "Cancelar" : "Fechar"}</button>

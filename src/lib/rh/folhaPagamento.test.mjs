@@ -171,3 +171,12 @@ test("fora da folha do mês (rescisão já paga, caso Ruth): a linha marca e nã
   assert.equal(t.total, 1000);
   assert.equal(t.fora, 1);
 });
+
+test("lançamento concluído: marcado no registro do mês e contado nos totais", () => {
+  const a = linhaDaFolha({ ficha: { id: "c1", nome: "A", tipoContrato: "Prestador", salario: 1000 }, competencia: "2026-11", registro: { concluido: true, concluidoEm: "2026-12-01T16:00:00.000Z" } });
+  const b = linhaDaFolha({ ficha: { id: "c2", nome: "B", tipoContrato: "Prestador", salario: 1000 }, competencia: "2026-11" });
+  assert.equal(a.concluido, true);
+  assert.equal(a.concluidoEm, "2026-12-01T16:00:00.000Z");
+  assert.equal(b.concluido, false);
+  assert.equal(totaisDaFolha([a, b]).concluidos, 1);
+});
