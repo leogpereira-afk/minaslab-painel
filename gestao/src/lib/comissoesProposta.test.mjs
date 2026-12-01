@@ -206,3 +206,10 @@ test("comissão limitada ao valor da proposta: OS com nota primeiro, depois as p
   assert.equal(ex.linhas[0].excedente, 5000);
   assert.ok(conferencia([{ c, ex }], "2026-12-01").some((x) => x.tipo === "acimaProposta"));
 });
+
+test("centavos de arredondamento não contam como excedente", async () => {
+  const { limitarAoValorDaProposta } = await import("./comissoesProposta.js");
+  const [o] = limitarAoValorDaProposta([{ id: "a", os: "1", dataOs: "2026-11-03", emissao: "2026-11-05", valor: 272.02, faturada: true, pct: 1 }], 272);
+  assert.equal(o.excedente, 0);
+  assert.equal(o.comissao, 2.72);
+});
