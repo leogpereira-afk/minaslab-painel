@@ -9,6 +9,7 @@ import { Printer } from "lucide-react";
 import { rhBancoListar } from "../../services/dados.js";
 import { linhasHorasExtras, totaisHorasExtras, DIVISOR_HE } from "../../lib/rh/horasExtrasPagar.js";
 import { moedaCheia, MESES_LONGOS } from "../../lib/format.js";
+import { imprimirHorasExtras } from "../../lib/impressao/horasExtras.js";
 import { Card, Empty } from "../ui.jsx";
 
 const rotuloMes = (c) => {
@@ -41,6 +42,12 @@ export default function HorasExtrasPagar({ pessoas = [], pontoDia = [], competen
   );
   const t = useMemo(() => totaisHorasExtras(linhas), [linhas]);
 
+  // Folha própria em A4 horizontal, com a logo (lib/impressao/horasExtras.js).
+  const imprimir = () => {
+    try { imprimirHorasExtras({ linhas, totais: t, mes: rotuloMes(competencia), divisor: DIVISOR_HE }); }
+    catch (e) { setErro(e.message); }
+  };
+
   return (
     <Card>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
@@ -55,7 +62,7 @@ export default function HorasExtrasPagar({ pessoas = [], pontoDia = [], competen
               <input type="month" className="input mt-1 block" value={competencia} onChange={(e) => e.target.value && aoMudarCompetencia(e.target.value)} />
             </label>
           )}
-          <button type="button" className="btn-outline" onClick={() => window.print()} disabled={!linhas.length}>
+          <button type="button" className="btn-outline" onClick={imprimir} disabled={!linhas.length}>
             <Printer size={15} /> Imprimir / PDF
           </button>
         </div>
