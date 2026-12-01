@@ -9,10 +9,11 @@
 // também ALIMENTAM a ficha (cadastro na folha, empresa, salário de mês cheio).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { clsx } from "clsx";
-import { ChevronRight, Download, FileUp, Loader2, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Download, FileUp, Loader2, Plus, Printer, Trash2 } from "lucide-react";
 import { Card, Empty, Modal } from "../ui.jsx";
 import { listar, salvar, rhBancoListar } from "../../services/dados.js";
 import { baixarPlanilha } from "../../lib/planilha.js";
+import { imprimirFolhaPagamento } from "../../lib/impressao/folhaPagamento.js";
 import { ymdLocal } from "../../lib/format.js";
 import { lerRelatorioFolha } from "../../lib/rh/folhaContabil.js";
 import { linhasDoPdf } from "../../lib/rh/folhaPdf.js";
@@ -188,6 +189,12 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
     } finally { setImportando(false); }
   }
 
+  // Relatório do mês em A4 horizontal com a logo (lib/impressao/folhaPagamento.js).
+  function imprimir() {
+    try { imprimirFolhaPagamento({ linhas: naFolha, totais: t, mes: rotuloMes(competencia) }); }
+    catch (ex) { setAviso?.({ tipo: "erro", texto: ex.message }); }
+  }
+
   function exportar() {
     baixarPlanilha({
       nome: `folha-pagamento-${competencia}`,
@@ -246,6 +253,7 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
                 <input type="file" accept="application/pdf,.pdf" multiple className="sr-only" onChange={(e) => { const f = [...e.target.files]; e.target.value = ""; void importar(f); }} />
               </label>
             )}
+            <button type="button" className="btn-outline" onClick={imprimir} disabled={!naFolha.length}><Printer size={16} />Imprimir / PDF</button>
             <button type="button" className="btn-primary" onClick={exportar}><Download size={16} />Exportar Excel</button>
           </div>
         </div>
@@ -256,7 +264,7 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
       </Card>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {[["Total geral", t.total, `${t.pessoas} pessoas`], ["Pago pela MinasLab", t.totalMinasLab, "contratos, pró-labore, extras e benefícios"], ["Pago pela M Lab", t.pagarMLab, "salários CLT (líquido do holerite)"], ["Custo com encargos", t.comEncargos, "CLT: salário × 1,7 + extras e benefícios"]].map(([r, v, s]) => (
+        {[["Total geral", t.total, `${t.pessoas} pessoas`], ["Pago pela MinasLab", t.totalMinasLab, "contratos, pró-labore, extras e benefícios"], ["Pago pela M Lab", t.pagarMLab, "salários CLT (líquido do holerite)"], ["Custo com encargos", t.comEncargos, "só a folha, sem extras — CLT: salário × 1,7"]].map(([r, v, s]) => (
           <Card key={r}><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{r}</p><p className="mt-1 font-display text-2xl font-bold text-slate-900">{moeda(v)}</p><p className="text-xs text-slate-500">{s}</p></Card>
         ))}
       </div>
@@ -471,7 +479,7 @@ function JanelaPessoa({ ficha, registro, contexto, competencia, editavel, aoFech
               <div className="mt-3 space-y-1 border-t pt-2" style={{ borderColor: "var(--hairline)" }}>
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5 accent-teal-700" checked={f.semEncargosMes || f.semEncargosSempre} disabled={!editavel || f.semEncargosSempre} onChange={campo("semEncargosMes")} />Sem encargos neste mês</label>
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5 accent-teal-700" checked={f.semEncargosSempre} disabled={!editavel} onChange={campo("semEncargosSempre")} />Sem encargos sempre (grava na ficha, vale para todos os meses)</label>
-                <p className="text-xs text-slate-500">Sem encargos, “Com encargos” = salário do mês + extras (sem o × {String(FATOR_ENCARGOS_CLT).replace(".", ",")}).</p>
+                <p className="text-xs text-slate-500">Sem encargos, “Com encargos” = salário do mês (sem o × {String(FATOR_ENCARGOS_CLT).replace(".", ",")}). Os extras não entram nessa coluna.</p>
               </div>
             )}
           </fieldset>

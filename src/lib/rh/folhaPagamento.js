@@ -13,7 +13,8 @@
 //   · HE 50% = horas do banco × (salário ÷ 220) × 1,5, só quando liberada no mês;
 //   · encargos: CLT = salário × 1,7; contrato e pró-labore sem encargos;
 //     sem encargos (01/12/2026): marcado no mês (registro.semEncargos) ou sempre (ficha.semEncargos),
-//     o "com encargos" do CLT vira salário do mês + extras;
+//     o "com encargos" do CLT vira o salário do mês;
+//   · "com encargos" é só a folha, SEM os extras (Ana, 01/12/2026);
 //   · fora da folha do mês (registro.foraDaFolha + motivo, ex.: rescisão já paga): a linha não entra
 //     nos totais e a tela mostra à parte;
 //   · ajuda de custo = (km ida + volta) ÷ consumo × gasolina × dias, arredondada
@@ -192,7 +193,9 @@ export function linhaDaFolha({ ficha, competencia, registro = {}, mes = {}, pont
   const total = arred(totalMinasLab + pagarMLab);
   const semEncargosSempre = ficha.semEncargos === true;
   const semEncargos = semEncargosSempre || registro.semEncargos === true;
-  const comEncargos = arred(ehClt ? salarioMes * (semEncargos ? 1 : FATOR_ENCARGOS_CLT) + variaveis : total);
+  // Com encargos é SÓ A FOLHA, sem os extras (Ana, 01/12/2026): CLT = salário do mês × 1,7
+  // (× 1 quando sem encargos); contrato e pró-labore = o salário pago no mês.
+  const comEncargos = arred(ehClt ? salarioMes * (semEncargos ? 1 : FATOR_ENCARGOS_CLT) : salarioPagar);
   const holerite = situacaoHolerite(ficha, holerites, vinculo);
   return {
     pessoaId: ficha.id, nome: ficha.nome, vinculo, paga, salario: arred(salario), liquidoHolerite,
