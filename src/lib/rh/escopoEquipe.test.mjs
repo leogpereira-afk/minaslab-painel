@@ -33,3 +33,11 @@ test('proprietária continua sendo uma referência válida de gestão sem integr
   assert.ok(!gestao.pendencias.some(p=>p.pessoaId==='e1' && p.titulo==='Gestor não localizado'));
   assert.ok(gestao.pendencias.some(p=>p.pessoaId==='e2' && p.titulo==='Gestor não localizado'));
 });
+
+test('movimentações saem para proprietária e guardam o nome carimbado', () => {
+  const dados={pessoas:[{id:'dona',nome:'Proprietária de exemplo',ehDirecao:true,ativo:true},{id:'e',nome:'Nome Novo',ativo:true}],
+    movimentacoes:[{id:'m1',pessoaId:'dona',pessoaNome:'x'},{id:'m2',pessoaId:'e',pessoaNome:'Nome Antigo'}]};
+  const equipe=escopoEquipe(dados);
+  assert.deepEqual(equipe.movimentacoes.map(m=>m.id),['m2']);
+  assert.equal(equipe.movimentacoes[0].pessoaNome,'Nome Antigo');
+});
