@@ -324,7 +324,7 @@ async function lerRespondeA(conversaId: string, v: unknown): Promise<string | nu
 }
 
 function mensagemDe(m: any, mapa: Map<string, any> = new Map()) {
-  return { seq: Number(m.seq), id: m.id, autor: m.autor, tipo: m.tipo, texto: m.apagada ? "" : m.texto, anexo: m.apagada ? null : anexoDe(m), apagada: m.apagada, criadoEm: m.criado_em, editadaEm: m.apagada ? null : m.editada_em ?? null, resposta: citacaoDe(m, mapa) };
+  return { seq: Number(m.seq), id: m.id, autor: m.autor, tipo: m.tipo, texto: m.apagada ? "" : m.texto, anexo: m.apagada ? null : anexoDe(m), apagada: m.apagada, criadoEm: m.criado_em, editadaEm: m.apagada ? null : m.editada_em ?? null, resposta: citacaoDe(m, mapa), tarefa: m.tarefa_id ? { id: m.tarefa_id, titulo: m.tarefa_titulo || "Tarefa" } : null };
 }
 
 // Editar a própria mensagem: o texto (ou a legenda do arquivo). Fica marcada como "editada";
