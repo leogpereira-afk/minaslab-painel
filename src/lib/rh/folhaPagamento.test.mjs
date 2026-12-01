@@ -149,3 +149,25 @@ test("comissão de coletas do CRM: composta 100; viagem até 50 km 50, acima 100
   assert.equal(l.extras, 250);
   assert.deepEqual(coletoresSemFicha(coletas, [coletor]), ["Outra Pessoa"]);
 });
+
+test("sem encargos: neste mês (registro) ou sempre (ficha) — com encargos vira salário do mês + extras", () => {
+  const clt = { id: "p9", nome: "Encargo", tipoContrato: "CLT", salario: 2000 };
+  assert.equal(linhaDaFolha({ ficha: clt, competencia: "2026-11" }).comEncargos, 3400);
+  const mes = linhaDaFolha({ ficha: clt, competencia: "2026-11", registro: { semEncargos: true, ajustes: [{ valor: 100, motivo: "x" }] } });
+  assert.equal(mes.comEncargos, 2100);
+  assert.equal(mes.semEncargos, true);
+  assert.equal(linhaDaFolha({ ficha: { ...clt, semEncargos: true }, competencia: "2026-11" }).comEncargos, 2000);
+  assert.equal(linhaDaFolha({ ficha: { ...clt, semEncargos: true }, competencia: "2026-11" }).semEncargosSempre, true);
+});
+
+test("fora da folha do mês (rescisão já paga, caso Ruth): a linha marca e não entra nos totais", () => {
+  const ruth = { id: "p10", nome: "RUTH", tipoContrato: "CLT", salario: 1800, ativo: false, desligadoEm: "2026-11-15" };
+  const fora = linhaDaFolha({ ficha: ruth, competencia: "2026-11", registro: { foraDaFolha: true, motivoFora: "rescisão já paga", holerites: { "0423": { liquido: 2930.61, confere: true } } } });
+  assert.equal(fora.foraDaFolha, true);
+  assert.equal(fora.motivoFora, "rescisão já paga");
+  const outra = linhaDaFolha({ ficha: { id: "p11", nome: "B", tipoContrato: "Prestador", salario: 1000 }, competencia: "2026-11" });
+  const t = totaisDaFolha([fora, outra]);
+  assert.equal(t.pessoas, 1);
+  assert.equal(t.total, 1000);
+  assert.equal(t.fora, 1);
+});

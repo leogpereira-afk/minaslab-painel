@@ -16,7 +16,7 @@ import { baixarPlanilha } from "../../lib/planilha.js";
 import { ymdLocal } from "../../lib/format.js";
 import { lerRelatorioFolha } from "../../lib/rh/folhaContabil.js";
 import { linhasDoPdf } from "../../lib/rh/folhaPdf.js";
-import { COLECAO_FOLHA, CONSUMO_PADRAO, EMPRESAS, camposDaFichaPeloHolerite, distribuirRelatorio, idDaLinha, idDoMes, linhaDaFolha, moeda, totaisDaFolha } from "../../lib/rh/folhaPagamento.js";
+import { COLECAO_FOLHA, CONSUMO_PADRAO, EMPRESAS, FATOR_ENCARGOS_CLT, camposDaFichaPeloHolerite, distribuirRelatorio, idDaLinha, idDoMes, linhaDaFolha, moeda, totaisDaFolha } from "../../lib/rh/folhaPagamento.js";
 import { COLECAO_COMISSOES } from "../../lib/recibosComissao.js";
 import { coletoresSemFicha } from "../../lib/rh/coletasComissao.js";
 import { coletasComissionadas } from "../../services/coletasComissao.js";
@@ -111,6 +111,9 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
       .map((f) => linhaDaFolha({ ...contexto, ficha: f, registro: doMes(f) || {} }))
       .sort((a, b) => a.paga.localeCompare(b.paga) || a.nome.localeCompare(b.nome, "pt-BR"));
   }, [registros, regPorId, fichas, competencia, contexto]);
+  // Quem foi tirado da folha do mês (ex.: rescisão já paga) sai da tabela, dos totais e da planilha.
+  const naFolha = useMemo(() => linhas.filter((l) => !l.foraDaFolha), [linhas]);
+  const foraFolha = useMemo(() => linhas.filter((l) => l.foraDaFolha), [linhas]);
   const t = useMemo(() => totaisDaFolha(linhas), [linhas]);
 
   async function gravarRegistro(registro) {
@@ -199,7 +202,7 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
         { chave: "total", rotulo: "Total geral", tipo: "dinheiro" }, { chave: "comEncargos", rotulo: "Total com encargos", tipo: "dinheiro" },
         { chave: "holerite", rotulo: "Holerite" },
       ],
-      linhas: [...linhas.map((l) => ({
+      linhas: [...naFolha.map((l) => ({
         ...l, liquido: l.liquidoHolerite ?? "", dias: l.diasPagar ?? 30, banco: l.bancoMin === null ? "" : horas(l.bancoMin), hePagas: l.heMin ? hhmm(l.heMin) : "",
         motivos: [...l.bonusLista.map((a) => `bônus ${n2(a.valor)} ${a.motivo}`), ...l.comissaoManualLista.map((a) => `comissão ${n2(a.valor)} ${a.motivo}`), ...l.ajustesLista.map((a) => `ajuste ${n2(a.valor)} ${a.motivo}`)].join("; "),
         holerite: [SITUACAO[l.holerite.situacao][0], ...l.holerite.avisos].join(" — "),
@@ -211,7 +214,7 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
   if (!registros) return <Card><p className="flex items-center gap-2 text-sm text-slate-500"><Loader2 size={16} className="animate-spin" />Carregando a folha…</p></Card>;
 
   const fichaAberta = aberta && fichas.find((f) => f.id === aberta);
-  const divergentes = linhas.filter((l) => l.holerite.avisos.length);
+  const divergentes = naFolha.filter((l) => l.holerite.avisos.length);
   const ultimaImport = (mes?.importacoes || []).at(-1);
   // Extras = hora extra + ajuda de custo + comissão + bônus + ajustes. O detalhe fica na janela da pessoa.
   const COLS = ["Colaborador", "Vínculo", "Paga", "Salário", "Líquido holerite", "Banco de horas", "Extras", "Total MinasLab", "Pagar M Lab", "Total", "Com encargos", "Holerite", ""];
@@ -270,14 +273,14 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
       )}
 
       <Card className="p-0">
-        {linhas.length === 0 ? <Empty>Ninguém no quadro neste mês.</Empty> : (
+        {naFolha.length === 0 ? <Empty>Ninguém no quadro neste mês.</Empty> : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1100px] text-sm">
               <thead className="bg-slate-50 text-left text-xs text-slate-600">
                 <tr>{COLS.map((h, i) => <th key={h || i} className={clsx("px-2 py-2.5 font-semibold", i >= 3 && i <= 10 && "text-right")}>{h}</th>)}</tr>
               </thead>
               <tbody>
-                {linhas.map((l) => {
+                {naFolha.map((l) => {
                   const [rotulo, cor] = SITUACAO[l.holerite.situacao];
                   return (
                     <tr key={l.pessoaId} onClick={() => setAberta(l.pessoaId)} className={clsx("cursor-pointer border-t hover:bg-teal-50/60", l.holerite.avisos.length && "bg-amber-50/50")} style={{ borderColor: "var(--hairline)" }}>
@@ -291,7 +294,7 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
                       <td className="px-2 py-2 text-right tabular-nums">{n2(l.totalMinasLab)}</td>
                       <td className="px-2 py-2 text-right tabular-nums">{valorOuVazio(l.pagarMLab)}</td>
                       <td className="px-2 py-2 text-right font-semibold tabular-nums">{n2(l.total)}</td>
-                      <td className="px-2 py-2 text-right tabular-nums">{n2(l.comEncargos)}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{n2(l.comEncargos)}{l.vinculo === "CLT" && l.semEncargos && <span className="block text-[11px] text-amber-700">sem encargos</span>}</td>
                       <td className="px-2 py-2">{l.holerite.situacao === "nao_se_aplica" ? <span className="text-xs text-slate-500">não se aplica</span> : <span className={clsx("rounded-full px-2 py-0.5 text-xs font-semibold", cor)}>{rotulo}</span>}</td>
                       <td className="px-1 py-2 text-slate-400"><ChevronRight size={16} aria-hidden="true" /></td>
                     </tr>
@@ -311,6 +314,20 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
           </div>
         )}
       </Card>
+      {foraFolha.length > 0 && (
+        <Card>
+          <p className="text-sm font-semibold text-slate-800">Fora da folha de {rotuloMes(competencia)} ({foraFolha.length})</p>
+          <p className="mt-0.5 text-xs text-slate-500">Não entram na tabela, nos totais nem na planilha deste mês. Abra a pessoa para trazer de volta.</p>
+          <ul className="mt-2 divide-y text-sm" style={{ borderColor: "var(--hairline)" }}>
+            {foraFolha.map((l) => (
+              <li key={l.pessoaId} className="flex items-center justify-between gap-3 py-2">
+                <span><b className="text-slate-900">{l.nome}</b> <span className="text-slate-500">· {l.motivoFora || "sem motivo"}</span></span>
+                <button type="button" className="text-sm font-medium text-teal-800 hover:underline" onClick={() => setAberta(l.pessoaId)}>Abrir</button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       <p className="text-xs text-slate-500">Extras = hora extra + ajuda de custo + comissão + bônus + ajustes (passe o mouse para ver a soma; clique na pessoa para o detalhe). Salário proporcional = salário ÷ 30 × dias. HE 50% = horas pagas × (salário ÷ 220) × 1,5; depois de pagar, lance o débito no banco de horas.</p>
 
       {fichaAberta && (
@@ -384,6 +401,8 @@ function JanelaPessoa({ ficha, registro, contexto, competencia, editavel, aoFech
     empresaPagadora: ficha.empresaPagadora || "",
     diasPagar: registro.diasPagar === null || registro.diasPagar === undefined ? "" : String(registro.diasPagar),
     bonus: registro.bonus || [], comissaoManual: registro.comissaoManual || [], ajustes: registro.ajustes || [],
+    foraDaFolha: registro.foraDaFolha === true, motivoFora: registro.motivoFora || "",
+    semEncargosMes: registro.semEncargos === true, semEncargosSempre: ficha.semEncargos === true,
   }));
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
@@ -400,6 +419,7 @@ function JanelaPessoa({ ficha, registro, contexto, competencia, editavel, aoFech
     if (String(km(f.kmVolta)) !== String(ficha.kmVolta ?? "")) c.kmVolta = km(f.kmVolta);
     if (f.veiculo !== (ficha.veiculo || "Moto")) c.veiculo = f.veiculo;
     if (f.empresaPagadora !== (ficha.empresaPagadora || "")) c.empresaPagadora = f.empresaPagadora;
+    if (f.semEncargosSempre !== (ficha.semEncargos === true)) c.semEncargos = f.semEncargosSempre;
     return c;
   }, [f, ficha]);
   const novoRegistro = {
@@ -407,6 +427,8 @@ function JanelaPessoa({ ficha, registro, contexto, competencia, editavel, aoFech
     ajudaFixa: ajudaFixa === null || Number.isNaN(ajudaFixa) ? null : ajudaFixa,
     diasPagar: diasPagar === null || diasInvalido ? null : diasPagar,
     bonus: f.bonus, comissaoManual: f.comissaoManual, ajustes: f.ajustes,
+    foraDaFolha: f.foraDaFolha, motivoFora: f.foraDaFolha ? String(f.motivoFora).trim() : "",
+    semEncargos: f.semEncargosMes,
   };
   // Prévia ao vivo: a mesma conta da tabela, com o que está digitado na janela.
   const l = linhaDaFolha({ ...contexto, ficha: { ...ficha, ...camposFicha }, registro: novoRegistro });
@@ -417,6 +439,7 @@ function JanelaPessoa({ ficha, registro, contexto, competencia, editavel, aoFech
     if (Number.isNaN(horasPagarMin)) return setErro("Horas a pagar: use 10:30 ou 10,5.");
     if (Number.isNaN(ajudaFixa)) return setErro("Ajuda de custo fixa: valor inválido.");
     if (diasInvalido) return setErro("Dias a pagar: de 0 a 30.");
+    if (f.foraDaFolha && !String(f.motivoFora).trim()) return setErro("Diga o motivo de tirar da folha (ex.: rescisão já paga).");
     if ([f.kmIda, f.kmVolta].some((v) => String(v).trim() !== "" && !Number.isFinite(km(v)))) return setErro("Km inválido.");
     setGravando(true); setErro("");
     try { await aoSalvar(novoRegistro, camposFicha); } catch (ex) { setErro(ex.message); setGravando(false); }
@@ -427,6 +450,24 @@ function JanelaPessoa({ ficha, registro, contexto, competencia, editavel, aoFech
       <form onSubmit={enviar} className="grid gap-4 lg:grid-cols-[1fr_280px]">
         <div className="space-y-3">
           <p className="text-xs text-slate-500">{l.vinculo} · salário da ficha {moeda(l.salario)}{ficha.cadastroFolha ? ` · cadastro na folha ${ficha.cadastroFolha}` : ""}</p>
+
+          <fieldset className="rounded-xl border p-3" style={{ borderColor: "var(--hairline)" }}>
+            <legend className="px-1 text-sm font-semibold text-slate-800">Nesta folha</legend>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5 accent-teal-700" checked={f.foraDaFolha} disabled={!editavel} onChange={campo("foraDaFolha")} />Tirar da folha de {rotuloMes(competencia)}</label>
+            {f.foraDaFolha && (
+              <label className="mt-2 block text-xs text-slate-600">Motivo
+                <input className="input mt-1 w-full" placeholder="Rescisão já paga" value={f.motivoFora} disabled={!editavel} onChange={campo("motivoFora")} />
+              </label>
+            )}
+            <p className="mt-1 text-xs text-slate-500">Fora da folha, a pessoa não entra na tabela, nos totais nem na planilha deste mês. Os outros meses não mudam.</p>
+            {l.vinculo === "CLT" && (
+              <div className="mt-3 space-y-1 border-t pt-2" style={{ borderColor: "var(--hairline)" }}>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5 accent-teal-700" checked={f.semEncargosMes || f.semEncargosSempre} disabled={!editavel || f.semEncargosSempre} onChange={campo("semEncargosMes")} />Sem encargos neste mês</label>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5 accent-teal-700" checked={f.semEncargosSempre} disabled={!editavel} onChange={campo("semEncargosSempre")} />Sem encargos sempre (grava na ficha, vale para todos os meses)</label>
+                <p className="text-xs text-slate-500">Sem encargos, “Com encargos” = salário do mês + extras (sem o × {String(FATOR_ENCARGOS_CLT).replace(".", ",")}).</p>
+              </div>
+            )}
+          </fieldset>
 
           <fieldset className="rounded-xl border p-3" style={{ borderColor: "var(--hairline)" }}>
             <legend className="px-1 text-sm font-semibold text-slate-800">Salário do mês</legend>
