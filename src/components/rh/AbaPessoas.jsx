@@ -58,7 +58,7 @@ const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 // que a planilha e o histórico mostram, sem tabela de tradução no meio.
 const ESTADOS_CIVIS = ["Solteiro(a)", "Casado(a)", "União estável", "Divorciado(a)", "Viúvo(a)"];
 const TIPOS_CONTRATO = ["CLT", "Estágio", "Aprendiz", "Prestador"];
-const SETORES = ["Coleta", "Análises", "Qualidade", "Administrativo", "Comercial", "Direção"];
+export const SETORES = ["Coleta", "Análises", "Qualidade", "Administrativo", "Comercial", "Direção"];
 const ESCOLARIDADES = [
   "Fundamental", "Médio", "Técnico", "Superior incompleto", "Superior",
   "Pós-graduação", "Mestrado", "Doutorado",
@@ -366,7 +366,7 @@ const OUTRO = "__outro__";
 // Cargo: escolhido da lista do plano de carreira (por trilha) ou, se não
 // estiver lá, digitado em "Outro". Um cargo antigo fora da lista aparece como
 // está, para não mudar a ficha sem querer.
-function CampoCargo({ id, valor, aoMudar }) {
+export function CampoCargo({ id, valor, aoMudar }) {
   const v = String(valor ?? "");
   const naLista = !v || CARGOS_DO_PLANO.includes(v) || CARGOS_FORA_DO_PLANO.includes(v);
   const [digitando, setDigitando] = useState(!naLista);
