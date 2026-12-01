@@ -254,6 +254,10 @@ tr:last-child td { border-bottom: 0; }
 .doc-tab { width: 100%; border-collapse: collapse; margin: 4px 0; }
 .doc-tab th, .doc-tab td { border: 1px solid var(--linha); padding: 6px 10px; font-size: 13px; text-align: left; vertical-align: top; text-transform: none; letter-spacing: 0; color: var(--texto); white-space: normal; }
 .doc-tab th { background: var(--marca-50); font-weight: 600; width: 180px; }
+.modal:has(.doc-comissao) { max-width: 960px; }
+.doc-tab-num th { width: auto; }
+.doc-tab-num td, .doc-tab-num th { font-variant-numeric: tabular-nums; }
+.doc-comissao .doc-bloco { margin-top: 8px; }
 .doc-assin { display: flex; flex-wrap: wrap; gap: 24px; margin-top: 36px; font-size: 13px; }
 @media print {
   @page { size: A4 landscape; margin: 10mm; }
@@ -271,6 +275,8 @@ tr:last-child td { border-bottom: 0; }
   .doc-avulso .doc-tab th, .doc-avulso .doc-topo { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .doc-avulso .doc-tab tr, .doc-avulso li { break-inside: avoid; }
   .doc-avulso .doc-sec { break-after: avoid; }
+  .doc-avulso .doc-bloco { break-inside: avoid; }
+  .doc-avulso .doc-comissao { font-size: 11px; }
   .modal-fundo { position: static; background: none; }
   .modal { box-shadow: none; max-height: none; overflow: visible; }
 }
