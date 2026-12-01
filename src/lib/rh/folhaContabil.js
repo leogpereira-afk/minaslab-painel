@@ -55,6 +55,9 @@ export function classificarEvento(codigo, descricao) {
   const d = normalizar(descricao);
   if (/^liquido/.test(d)) return "liquido";
   if (/fgts/.test(d)) return "informativo";
+  // "Desc.13o Salário Adto" (rescisão): o 13º adiantado volta como desconto. A
+  // abreviação "desc." não casava com "desconto" e virava provento (Ruth, 11/2026).
+  if (/^desc\b/.test(d)) return "desconto";
   if (/inss|irrf|imposto|desconto|adiantamento|vale|falta|atraso|pensao|contribuicao|mensalidade|emprestimo|troco mes anterior|faltas|dsr s\/ faltas/.test(d)) return "desconto";
   return "provento";
 }
