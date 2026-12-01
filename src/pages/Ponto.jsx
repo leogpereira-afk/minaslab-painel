@@ -80,6 +80,7 @@ const AbaPonto = lazy(() => import("../components/rh/AbaPonto.jsx"));
 const Faltas = lazy(() => import("../components/ponto/Faltas.jsx"));
 const Relatorios = lazy(() => import("../components/ponto/Relatorios.jsx"));
 const FolhaMensal = lazy(() => import("../components/ponto/FolhaMensal.jsx"));
+const HorasExtrasPagar = lazy(() => import("../components/ponto/HorasExtrasPagar.jsx"));
 
 const ABAS = [
   { valor: "relatorios", rotulo: "Conferência" },
@@ -87,6 +88,7 @@ const ABAS = [
   { valor: "faltas", rotulo: "Faltas e abonos" },
   { valor: "analises", rotulo: "Relatórios" },
   { valor: "folha", rotulo: "Folha mensal" },
+  { valor: "extras", rotulo: "Horas extras a pagar" },
 ];
 
 /* ============================================================================
@@ -871,6 +873,15 @@ export default function Ponto() {
           competencia={competencia}
           editavel={editavel}
         /></div>
+      )}
+
+      {aba === "extras" && (
+        <HorasExtrasPagar
+          pessoas={dados.pessoas}
+          pontoDia={dados.pontoDia}
+          competencia={competencia}
+          aoMudarCompetencia={setCompetencia}
+        />
       )}
       </Suspense>
     </div>
