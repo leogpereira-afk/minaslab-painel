@@ -63,13 +63,16 @@ test("linha da folha CLT: líquido do holerite pela M Lab, extras pela MinasLab,
   assert.equal(l.comissao, 100);
   assert.equal(l.totalMinasLab, 166); // 15 + 2 + 100 + 49
   assert.equal(l.total, 2166);
-  assert.equal(l.comEncargos, 2200 * 1.7 + 166);
+  assert.equal(l.comEncargos, 2200 * 1.7, "só a folha: os extras não entram (Ana, 01/12/2026)");
 });
 
 test("linha de contrato: sem encargos, salário pela MinasLab, sem banco de horas", () => {
   const l = linhaDaFolha({ ficha: { id: "p2", nome: "X", tipoContrato: "Prestador", salario: 2500 }, competencia: "2026-10" });
   assert.equal(l.totalMinasLab, 2500);
   assert.equal(l.comEncargos, 2500);
+  const comBonus = linhaDaFolha({ ficha: { id: "p2", nome: "X", tipoContrato: "Prestador", salario: 2500 }, competencia: "2026-10", registro: { bonus: [{ valor: 300, motivo: "x" }] } });
+  assert.equal(comBonus.total, 2800);
+  assert.equal(comBonus.comEncargos, 2500, "contrato: só o salário, sem os extras");
   assert.equal(l.bancoMin, null);
   assert.equal(l.holerite.situacao, "nao_se_aplica");
   assert.equal(totaisDaFolha([l]).total, 2500);
@@ -150,11 +153,11 @@ test("comissão de coletas do CRM: composta 100; viagem até 50 km 50, acima 100
   assert.deepEqual(coletoresSemFicha(coletas, [coletor]), ["Outra Pessoa"]);
 });
 
-test("sem encargos: neste mês (registro) ou sempre (ficha) — com encargos vira salário do mês + extras", () => {
+test("sem encargos: neste mês (registro) ou sempre (ficha) — com encargos vira o salário do mês, sem extras", () => {
   const clt = { id: "p9", nome: "Encargo", tipoContrato: "CLT", salario: 2000 };
   assert.equal(linhaDaFolha({ ficha: clt, competencia: "2026-11" }).comEncargos, 3400);
   const mes = linhaDaFolha({ ficha: clt, competencia: "2026-11", registro: { semEncargos: true, ajustes: [{ valor: 100, motivo: "x" }] } });
-  assert.equal(mes.comEncargos, 2100);
+  assert.equal(mes.comEncargos, 2000);
   assert.equal(mes.semEncargos, true);
   assert.equal(linhaDaFolha({ ficha: { ...clt, semEncargos: true }, competencia: "2026-11" }).comEncargos, 2000);
   assert.equal(linhaDaFolha({ ficha: { ...clt, semEncargos: true }, competencia: "2026-11" }).semEncargosSempre, true);
