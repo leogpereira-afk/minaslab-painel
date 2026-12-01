@@ -234,6 +234,7 @@ export default function Email() {
 
   function novaEscrita(modo, base, pastaDaBase = pastaId) {
     if (!conta) return;
+    if (escrita?.embutida && !window.confirm("Já tem uma resposta sendo escrita embaixo. Descartar e começar outra?")) return;
     if (modo === "novo") return setEscrita({ modo, contaId: conta.id, para: "", cc: "", assunto: "" });
     const eu = new Set(contas.map((c) => c.email.toLowerCase()));
     const responderA = base.responderPara?.length ? base.responderPara : [base.de];
@@ -244,6 +245,9 @@ export default function Email() {
     }
     if (modo === "encaminhar") { para = []; cc = []; }
     setEscrita({
+      // Como no webmail da Hostinger: no computador, responder/encaminhar abre embaixo da
+      // mensagem (dá para rolar e reler enquanto escreve). No celular continua em janela.
+      embutida: typeof window !== "undefined" && window.innerWidth >= 768,
       modo, base, contaId: conta.id, origemPasta: pastaDaBase,
       para: listaTexto(para.filter((e) => !eu.has(e.email) || modo !== "responderTodos")), cc: listaTexto(cc),
       assunto: assuntoResposta(base.assunto, modo === "encaminhar" ? "encaminhar" : "responder"),
@@ -477,7 +481,7 @@ export default function Email() {
         </section>
 
         {/* Leitura */}
-        <section className={clsx("min-w-0 flex-1 flex-col", sel ? "flex" : emLinha ? "hidden" : "hidden md:flex")} aria-label="Mensagem aberta">
+        <section className={clsx("min-w-0 flex-1 flex-col", sel || escrita?.embutida ? "flex" : emLinha ? "hidden" : "hidden md:flex")} aria-label="Mensagem aberta">
           {!sel && <div className="grid flex-1 place-items-center p-8 text-center text-sm text-slate-400"><div><MailOpen size={40} className="mx-auto mb-2 opacity-40" aria-hidden="true" />Escolha uma mensagem para ler.</div></div>}
           {sel && carregandoMsg && <div className="grid flex-1 place-items-center text-sm text-slate-500"><Loader2 className="animate-spin" aria-label="Abrindo a mensagem" /></div>}
           {sel && aberta && (
@@ -490,12 +494,30 @@ export default function Email() {
                 try { const r = await baixarAnexoEmail(conta.id, origem.pasta, origem.uid, a.indice); baixarBase64(r.nome, r.tipo, r.base64); } catch (e) { erroMsg(e); }
               }} />
           )}
+          {escrita?.embutida && (
+            <div className="flex max-h-[60%] min-h-[240px] shrink-0 flex-col border-t-2 border-brand-200 bg-white shadow-[0_-6px_16px_-8px_rgba(15,23,42,0.18)]" role="region" aria-label="Escrevendo resposta">
+              <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-2 sm:px-7">
+                {escrita.modo === "encaminhar" ? <Forward size={15} className="text-slate-500" aria-hidden="true" /> : <Reply size={15} className="text-slate-500" aria-hidden="true" />}
+                <p className="min-w-0 flex-1 truncate text-sm font-medium text-slate-700">
+                  {escrita.modo === "encaminhar" ? "Encaminhando" : escrita.modo === "responderTodos" ? "Respondendo a todos" : "Respondendo"}: <span className="text-slate-500">{escrita.base?.assunto || "(sem assunto)"}</span>
+                </p>
+                <span className="hidden text-xs text-slate-400 lg:inline">Role a mensagem acima para reler enquanto escreve</span>
+                <button type="button" className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Descartar" aria-label="Descartar resposta"
+                  onClick={() => setEscrita(null)}><X size={16} /></button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-1 sm:px-7">
+                <FormEscrever key={`${escrita.modo}-${escrita.base?.uid || "novo"}`} estado={escrita} contas={contas} assinaturaDe={assinaturaDe}
+                  aoFechar={() => setEscrita(null)}
+                  aoEnviado={() => { setEscrita(null); setAviso({ tipo: "ok", texto: "E-mail enviado. A cópia fica em Enviados." }); atualizarTudo(); }} />
+              </div>
+            </div>
+          )}
         </section>
       </div>
 
       <VisualizarAnexo previa={previa} aoFechar={() => setPrevia(null)} />
       <JanelaPasta estado={gerPasta} arvore={arvore} aoFechar={() => setGerPasta(null)} aoSalvar={salvarPasta} />
-      <Escrever estado={escrita} contas={contas} assinaturaDe={assinaturaDe} aoFechar={() => setEscrita(null)}
+      <Escrever estado={escrita?.embutida ? null : escrita} contas={contas} assinaturaDe={assinaturaDe} aoFechar={() => setEscrita(null)}
         aoEnviado={() => { setEscrita(null); setAviso({ tipo: "ok", texto: "E-mail enviado. A cópia fica em Enviados." }); atualizarTudo(); }} />
       <FormCaixa aberto={!!caixaForm} inicial={caixaForm} ini={ini} aoFechar={() => setCaixaForm(null)}
         aoSalvar={(c) => { setCaixaForm(null); setContaId(c.id); setAviso({ tipo: "ok", texto: "Caixa salva." }); carregarInicio(); if (c.id === conta.id) carregarPastas(); }}
