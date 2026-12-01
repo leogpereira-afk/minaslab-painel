@@ -73,6 +73,11 @@ test("classificação dos eventos", () => {
   assert.equal(classificarEvento("0300", "FGTS"), "informativo");
   assert.equal(classificarEvento("1004", "Líquido Pró-Labore"), "liquido");
   assert.equal(classificarEvento("0056", "Hrs Atestado até 15 dias"), "provento");
+  // Rescisão: o adiantamento do 13º já pago volta como desconto (01/12/2026).
+  assert.equal(classificarEvento("0252", "Desc.13o Salário Adto"), "desconto");
+  assert.equal(classificarEvento("0252", "Desc. 13º Salário Adto"), "desconto");
+  assert.equal(classificarEvento("0222", "13o Salário Proporc.Resc"), "provento");
+  assert.equal(classificarEvento("0172", "Férias Proporc.Rescisão"), "provento");
 });
 
 test("casar com a ficha: sem acento, por palavras, e nunca no escuro", () => {
