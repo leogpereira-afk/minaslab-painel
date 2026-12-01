@@ -12,6 +12,10 @@
 // Regras confirmadas pela Ana (05/11/2026):
 //   · HE 50% = horas do banco × (salário ÷ 220) × 1,5, só quando liberada no mês;
 //   · encargos: CLT = salário × 1,7; contrato e pró-labore sem encargos;
+//     sem encargos (01/12/2026): marcado no mês (registro.semEncargos) ou sempre (ficha.semEncargos),
+//     o "com encargos" do CLT vira salário do mês + extras;
+//   · fora da folha do mês (registro.foraDaFolha + motivo, ex.: rescisão já paga): a linha não entra
+//     nos totais e a tela mostra à parte;
 //   · ajuda de custo = (km ida + volta) ÷ consumo × gasolina × dias, arredondada
 //     para cima (moto 35 km/l, carro 12 km/l, como na planilha).
 
@@ -186,7 +190,9 @@ export function linhaDaFolha({ ficha, competencia, registro = {}, mes = {}, pont
   const totalMinasLab = arred((paga === "MinasLab" ? salarioPagar : 0) + variaveis);
   const pagarMLab = arred(paga === "M Lab" ? salarioPagar : 0);
   const total = arred(totalMinasLab + pagarMLab);
-  const comEncargos = arred(ehClt ? salarioMes * FATOR_ENCARGOS_CLT + variaveis : total);
+  const semEncargosSempre = ficha.semEncargos === true;
+  const semEncargos = semEncargosSempre || registro.semEncargos === true;
+  const comEncargos = arred(ehClt ? salarioMes * (semEncargos ? 1 : FATOR_ENCARGOS_CLT) + variaveis : total);
   const holerite = situacaoHolerite(ficha, holerites, vinculo);
   return {
     pessoaId: ficha.id, nome: ficha.nome, vinculo, paga, salario: arred(salario), liquidoHolerite,
@@ -194,18 +200,22 @@ export function linhaDaFolha({ ficha, competencia, registro = {}, mes = {}, pont
     salarioEstimado: liquidoHolerite === null, bancoMin, heLiberada: registro.heLiberada === true, heMin, he,
     dias, ajuda, ajudaCalculada, ajudaFixa: num(registro.ajudaFixa) !== null, comissao, comissaoGestao, comissaoManual, comissaoColetas, coletasLista,
     bonus, ajustes, ajustesLista: registro.ajustes || [], bonusLista: registro.bonus || [], comissaoManualLista: registro.comissaoManual || [],
-    totalMinasLab, pagarMLab, total, comEncargos,
+    totalMinasLab, pagarMLab, total, comEncargos, semEncargos, semEncargosSempre,
+    foraDaFolha: registro.foraDaFolha === true, motivoFora: registro.motivoFora || "",
     holerite, fgts: arred(Object.values(holerites).reduce((s, h) => s + (h.fgts || 0), 0)),
   };
 }
 
-export function totaisDaFolha(linhas = []) {
+export function totaisDaFolha(todas = []) {
+  // Quem foi tirado da folha do mês (rescisão já paga etc.) não soma.
+  const linhas = todas.filter((l) => !l.foraDaFolha);
   const s = (k) => arred(linhas.reduce((n, l) => n + (Number(l[k]) || 0), 0));
   return {
     pessoas: linhas.length, salario: s("salario"), salarioMes: s("salarioMes"), extras: s("extras"), he: s("he"), ajuda: s("ajuda"), comissao: s("comissao"), bonus: s("bonus"), ajustes: s("ajustes"),
     totalMinasLab: s("totalMinasLab"), pagarMLab: s("pagarMLab"), total: s("total"), comEncargos: s("comEncargos"), fgts: s("fgts"),
     divergencias: linhas.filter((l) => ["divergencia", "leitura"].includes(l.holerite.situacao)).length,
     aguardando: linhas.filter((l) => l.holerite.situacao === "aguardando").length,
+    fora: todas.length - linhas.length,
   };
 }
 
