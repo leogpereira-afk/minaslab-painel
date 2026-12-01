@@ -55,7 +55,7 @@ import AbaExames from "../components/rh/AbaExames.jsx";
 import AbaVencimentos from "../components/rh/AbaVencimentos.jsx";
 import AbaFolhaPagamento from "../components/rh/AbaFolhaPagamento.jsx";
 import AbaMovimentacoes from "../components/rh/AbaMovimentacoes.jsx";
-import { TIPOS_MOV, ETAPAS_MOV, planoAplicacao, validarMovimentacao, prontaParaAplicar } from "../lib/rh/movimentacoes.js";
+import { TIPOS_MOV, ETAPAS_MOV, planoAplicacao, validarMovimentacao, prontaParaAplicar, contagensMov } from "../lib/rh/movimentacoes.js";
 
 // Todo campo da ficha nasce aqui: campo ausente no VAZIO chega `undefined` no
 // input e o React troca o campo de controlado para não controlado no meio da
@@ -153,7 +153,7 @@ export default function RH() {
   const [params, setParams] = useSearchParams();
   const abaDoLink = params.get("aba");
   const aba = ["gestao", "pessoas", "ferias", "movimentacoes", "feedback", "exames", "vencimentos", "relatorios", "folha"].includes(abaDoLink) ? abaDoLink : "gestao";
-  const setAba = (valor) => setParams(atual => { const proximo = new URLSearchParams(atual); proximo.set("aba", valor); return proximo; });
+  const setAba = (valor) => setParams(atual => { const proximo = new URLSearchParams(atual); proximo.set("aba", valor); proximo.delete("pessoa"); return proximo; });
   const [pessoaGestao, setPessoaGestao] = useState("");
   const [busca, setBusca] = useState("");
   const [verDesligados, setVerDesligados] = useState(false);
@@ -354,6 +354,9 @@ export default function RH() {
       feedbackEsperando,
     };
   }, [dados, hojeISO, busca]);
+
+  // Aviso da Visão geral: movimentação assinada cuja data chegou espera o clique em Aplicar.
+  const movParaAplicar = dados ? contagensMov(dados.movimentacoes || [], hojeISO).paraAplicar : 0;
 
   const gravarRegistro = async (colecao, registro, fraseOk, fechar) => {
     setSalvando(true);
@@ -947,6 +950,12 @@ export default function RH() {
         />
       </div>
 
+      {aba === "gestao" && movParaAplicar > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warn-200 bg-warn-50 p-3 text-sm text-warn-800" role="status">
+          <span>{movParaAplicar === 1 ? "1 movimentação chegou na data e espera ser aplicada na ficha." : `${movParaAplicar} movimentações chegaram na data e esperam ser aplicadas na ficha.`}</span>
+          <button type="button" className="btn-outline py-1 text-xs" onClick={() => setAba("movimentacoes")}>Ver movimentações</button>
+        </div>
+      )}
       {(aba === "gestao" || aba === "relatorios") && <AbaGestao
         gestao={vm.gestao} dados={dados} hojeISO={hojeISO} relatorios={aba === "relatorios"} setAviso={setAviso}
         aoNavegar={(destino, pessoaId) => {
@@ -964,6 +973,8 @@ export default function RH() {
 
       {aba === "pessoas" && (
         <AbaPessoas
+          movimentacoes={dados.movimentacoes || []}
+          aoAbrirMovimentacoes={(id) => setParams((atual) => { const p = new URLSearchParams(atual); p.set("aba", "movimentacoes"); p.set("pessoa", id); return p; })}
           ativos={vm.ativos}
           desligados={vm.desligados}
           desligadosVisiveis={vm.desligadosVisiveis}

@@ -1091,7 +1091,7 @@ function FormAcontecimento({ item, setItem, salvando, aoSalvar, aoFechar }) {
 
 export default function AbaPessoas({
   ativos, desligados, desligadosVisiveis, visiveis, historico, hojeISO, editavel,
-  ferias = [], exames = [], vencimentos = [], feedbacks = [], aoIrParaAba,
+  ferias = [], exames = [], vencimentos = [], feedbacks = [], movimentacoes = [], aoIrParaAba, aoAbrirMovimentacoes,
   busca, setBusca, verDesligados, setVerDesligados,
   form, setForm, salvando, aoAbrir, aoGravar, aoFechar, aoDesligar, aoReativar, aoEfetivar,
   gravar, apagarReg, setAviso,
@@ -1251,6 +1251,8 @@ export default function AbaPessoas({
           vencimentos={daPessoa(vencimentos)}
           feedbacks={daPessoa(feedbacks)}
           historico={daPessoa(historico)}
+          movimentacoes={daPessoa(movimentacoes)}
+          aoAbrirMovimentacoes={aoAbrirMovimentacoes ? () => aoAbrirMovimentacoes(pessoaFicha.id) : undefined}
           hojeISO={hojeISO}
           editavel={editavel}
           abaInicial={abaFicha}
