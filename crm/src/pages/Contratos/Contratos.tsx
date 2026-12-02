@@ -7,6 +7,7 @@ import { supabase } from '../../services/supabase'
 import { useAuth } from '../../hooks/useAuth'
 import { PeriodSelect } from '../../components/ui/PeriodFilter'
 import { currentPeriod, inPeriod, yearsFrom, type PeriodFilter } from '../../lib/period'
+import { SearchSelect } from '../../components/ui/SearchSelect'
 import { buildXlsx, downloadBlob, type XlsxColumn } from '../../lib/xlsxWrite'
 
 type Contract={id:string;numero_contrato:string|null;cliente_id:string|null;proposta_origem_referencia:string|null;periodicidade:string|null;status:string|null;data_inicio:string|null;data_fim:string|null;external_id:string|null;ativo:boolean;updated_at:string}
@@ -53,7 +54,7 @@ function normStatus(value:string|null){return (value||'').trim().toLocaleUpperCa
 function Status({value}:{value:string|null}){const v=normStatus(value)||'SEM STATUS';return <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${v==='ATIVO'?'bg-emerald-100 text-emerald-700':v==='SUSPENSO'||v==='CANCELADO'?'bg-red-100 text-red-700':'bg-orange-100 text-orange-700'}`}>{v}</span>}
 function Badge({value}:{value:string|null}){return <span className="rounded-full bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-700">{value||'—'}</span>}
 function Input({label,value,set,type='text'}:{label:string;value:string;set:(v:string)=>void;type?:string}){return <label><span className="mb-1 block text-sm font-medium">{label}</span><input type={type} value={value} onChange={e=>set(e.target.value)} className="w-full rounded-xl border px-3 py-2.5"/></label>}
-function SelectField({label,value,set,options}:{label:string;value:string;set:(v:string)=>void;options:{value:string;label:string}[]}){return <label><span className="mb-1 block text-sm font-medium">{label}</span><select value={value} onChange={e=>set(e.target.value)} className="w-full rounded-xl border bg-white px-3 py-2.5"><option value="">Selecione</option>{options.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>}
+function SelectField({label,value,set,options}:{label:string;value:string;set:(v:string)=>void;options:{value:string;label:string}[]}){return <label><span className="mb-1 block text-sm font-medium">{label}</span>{options.length>12?<SearchSelect value={value} onChange={set} options={options} ariaLabel={label}/>:<select value={value} onChange={e=>set(e.target.value)} className="w-full rounded-xl border bg-white px-3 py-2.5"><option value="">Selecione</option>{options.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select>}</label>}
 function date(v:string|null){return v?new Date(`${v.length===10?v+'T00:00:00':v}`).toLocaleDateString('pt-BR'):'—'}
 function money(v:number){return v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}
 function daysUntil(v:string|null){if(!v)return 99999;return Math.ceil((new Date(`${v}T23:59:59`).getTime()-Date.now())/86400000)}

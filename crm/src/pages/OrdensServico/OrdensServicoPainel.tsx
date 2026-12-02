@@ -6,6 +6,7 @@ import { Modal } from '../../components/ui/Modal'
 import { supabase } from '../../services/supabase'
 import { useAuth } from '../../hooks/useAuth'
 import { PeriodSelect } from '../../components/ui/PeriodFilter'
+import { SearchSelect } from '../../components/ui/SearchSelect'
 import { currentPeriod, inPeriod, periodLabel, yearsFrom, type PeriodFilter } from '../../lib/period'
 
 type Client={id:string;nome_fantasia:string|null;razao_social:string|null}
@@ -42,7 +43,7 @@ function Summary({conclusion,week,waiting,params}:{conclusion:number;week:number
 function Small({label,value}:{label:string;value:string}){return <div className="rounded-2xl bg-slate-50 p-3"><p className="text-xs text-slate-500">{label}</p><b>{value}</b></div>}
 function Status({value}:{value:string|null}){const v=value||'SEM STATUS';return <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${v==='CONCLUÍDA'?'bg-emerald-100 text-emerald-700':v==='CANCELADA'?'bg-red-100 text-red-700':v==='EM ANDAMENTO'?'bg-orange-100 text-orange-700':'bg-blue-100 text-blue-700'}`}>{v}</span>}
 function Input({label,value,set,type='text'}:{label:string;value:string;set:(v:string)=>void;type?:string}){return <label><span className="mb-1 block text-sm font-medium">{label}</span><input type={type} value={value} onChange={e=>set(e.target.value)} className="w-full rounded-xl border px-3 py-2.5"/></label>}
-function SelectField({label,value,set,options}:{label:string;value:string;set:(v:string)=>void;options:{value:string;label:string}[]}){return <label><span className="mb-1 block text-sm font-medium">{label}</span><select value={value} onChange={e=>set(e.target.value)} className="w-full rounded-xl border bg-white px-3 py-2.5"><option value="">Selecione</option>{options.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>}
+function SelectField({label,value,set,options}:{label:string;value:string;set:(v:string)=>void;options:{value:string;label:string}[]}){return <label><span className="mb-1 block text-sm font-medium">{label}</span>{options.length>12?<SearchSelect value={value} onChange={set} options={options} ariaLabel={label}/>:<select value={value} onChange={e=>set(e.target.value)} className="w-full rounded-xl border bg-white px-3 py-2.5"><option value="">Selecione</option>{options.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select>}</label>}
 function source(r:Row){return String(r.origem_cadastro||r.source_system||'CRM').toUpperCase().replace('GERENCIA_LAB','GERENCIALAB')}
 function dateTime(v:string|null){return v?new Date(v).toLocaleDateString('pt-BR'):'—'}
 function localInput(v:string|null){if(!v)return'';const d=new Date(v);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}

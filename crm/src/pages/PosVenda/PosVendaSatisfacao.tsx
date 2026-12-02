@@ -10,6 +10,7 @@ import { PeriodSelect } from '../../components/ui/PeriodFilter'
 import { ALL_PERIOD, MONTHS, inPeriod, periodLabel, yearMonthOf, yearsFrom, type PeriodFilter } from '../../lib/period'
 import { useAuth } from '../../hooks/useAuth'
 import { supabase } from '../../services/supabase'
+import { SearchSelect } from '../../components/ui/SearchSelect'
 
 type Client = { id: string; razao_social: string | null; nome_fantasia: string | null }
 type Os = { id: string; numero_os: string | null; cliente_id: string | null; data_recepcao: string | null }
@@ -255,8 +256,8 @@ function EnviarModal({ clients, oss, contratos, profileId, onClose, onSaved }: {
     <div className="grid gap-4">
       <label><span className="mb-1 block text-sm font-medium">Cliente *</span><input list="pesq-clientes" value={busca} onChange={e => escolher(e.target.value)} placeholder="Digite para buscar..." className="w-full rounded-xl border px-3 py-2.5" /><datalist id="pesq-clientes">{clients.map(c => <option key={c.id} value={label(c)} />)}</datalist></label>
       <div className="grid gap-4 sm:grid-cols-2">
-        <label><span className="mb-1 block text-sm font-medium">Contrato <span className="font-normal text-slate-400">(opcional)</span></span><select value={contratoId} onChange={e => setContratoId(e.target.value)} disabled={!clienteId} className="w-full rounded-xl border px-3 py-2.5"><option value="">Sem contrato</option>{ctCliente.map(k => <option key={k.id} value={k.id}>{k.numero_contrato || 'Sem número'}{k.status ? ` · ${k.status}` : ''}</option>)}</select></label>
-        <label><span className="mb-1 block text-sm font-medium">Ordem de serviço <span className="font-normal text-slate-400">(opcional)</span></span><select value={osId} onChange={e => setOsId(e.target.value)} disabled={!clienteId} className="w-full rounded-xl border px-3 py-2.5"><option value="">Sem OS</option>{osCliente.map(o => <option key={o.id} value={o.id}>{o.numero_os} · {fmtData(o.data_recepcao)}</option>)}</select></label>
+        <label><span className="mb-1 block text-sm font-medium">Contrato <span className="font-normal text-slate-400">(opcional)</span></span><SearchSelect value={contratoId} onChange={setContratoId} disabled={!clienteId} emptyLabel="Sem contrato" placeholder="Digite o número do contrato" options={ctCliente.map(k => ({ value: k.id, label: `${k.numero_contrato || 'Sem número'}${k.status ? ` · ${k.status}` : ''}` }))} /></label>
+        <label><span className="mb-1 block text-sm font-medium">Ordem de serviço <span className="font-normal text-slate-400">(opcional)</span></span><SearchSelect value={osId} onChange={setOsId} disabled={!clienteId} emptyLabel="Sem OS" placeholder="Digite o número da OS" options={osCliente.map(o => ({ value: o.id, label: `${o.numero_os} · ${fmtData(o.data_recepcao)}` }))} /></label>
         <label className="sm:col-span-2"><span className="mb-1 block text-sm font-medium">Contato <span className="font-normal text-slate-400">(para WhatsApp/e-mail)</span></span><select value={contatoId} onChange={e => setContatoId(e.target.value)} disabled={!clienteId} className="w-full rounded-xl border px-3 py-2.5"><option value="">—</option>{contatos.map(c => <option key={c.id} value={c.id}>{c.nome || c.email || c.whatsapp_e164}</option>)}</select></label>
       </div>
       {erro && <div className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</div>}
