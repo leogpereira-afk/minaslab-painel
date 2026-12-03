@@ -269,14 +269,14 @@ export function AtendimentosInbox(){
   const clientId=String(data.id)
   const{data:contactData,error:contactError}=await supabase.from('contatos').insert({cliente_id:clientId,nome:contactNameValue,telefone:phone,whatsapp:phone,email,funcao_papel:'Solicitante',principal:true,ativo:true,source_system:'CRM',created_by:profile?.id??null}).select('id').single()
   if(contactError){
-   await supabase.from('clientes').delete().eq('id',clientId)
+   await supabase.from('clientes').update({deleted_at:new Date().toISOString()}).eq('id',clientId)
    setError(`O cliente não foi convertido porque o Contato/Solicitante não pôde ser criado: ${contactError.message}`);setSaving(false);return
   }
   const contactId=String(contactData.id)
   const {error:linkError}=await supabase.from('leads').update({cliente_convertido_id:clientId,contato_convertido_id:contactId,updated_by:profile?.id??null}).eq('id',lead.id)
   if(linkError){
-   await supabase.from('contatos').delete().eq('id',contactId)
-   const {error:rollbackError}=await supabase.from('clientes').delete().eq('id',clientId)
+   await supabase.from('contatos').update({deleted_at:new Date().toISOString()}).eq('id',contactId)
+   const {error:rollbackError}=await supabase.from('clientes').update({deleted_at:new Date().toISOString()}).eq('id',clientId)
    setError(rollbackError?`O vínculo falhou e o cliente criado não pôde ser revertido: ${rollbackError.message}`:`Conversão desfeita porque o vínculo com o atendimento falhou: ${linkError.message}`)
    setSaving(false);return
   }

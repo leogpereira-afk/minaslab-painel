@@ -98,7 +98,7 @@ export function LeadDetalhe(){
     const newClientId=String(data.id)
     const {error:leadError}=await supabase.from('leads').update({cliente_convertido_id:newClientId,updated_by:profile?.id??null}).eq('id',id)
     if(leadError){
-      const rollback=await supabase.from('clientes').delete().eq('id',newClientId)
+      const rollback=await supabase.from('clientes').update({deleted_at:new Date().toISOString()}).eq('id',newClientId)
       setError(rollback.error?`O cliente foi criado (${newClientId}), mas o atendimento não pôde ser vinculado e a reversão automática também falhou. ${leadError.message} · Rollback: ${rollback.error.message}`:`O cadastro não foi concluído e o cliente criado foi revertido com segurança. ${leadError.message}`)
       setCreatingClient(false)
       return
@@ -122,7 +122,7 @@ export function LeadDetalhe(){
     const opportunityId=String(opp.id)
     const{error:leadError}=await supabase.from('leads').update({cliente_convertido_id:clientId,status:'CONVERTIDO',updated_by:profile?.id??null}).eq('id',id)
     if(leadError){
-      const rollback=await supabase.from('oportunidades').delete().eq('id',opportunityId)
+      const rollback=await supabase.from('oportunidades').update({deleted_at:new Date().toISOString()}).eq('id',opportunityId)
       setError(rollback.error?`A oportunidade foi criada (${opportunityId}), mas o atendimento não pôde ser atualizado e a reversão automática também falhou. ${leadError.message} · Rollback: ${rollback.error.message}`:`A conversão não foi concluída e a oportunidade criada foi revertida com segurança. ${leadError.message}`)
       setSaving(false)
       return
