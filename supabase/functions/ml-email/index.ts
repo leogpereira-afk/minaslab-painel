@@ -14,10 +14,10 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
-  SERVIDORES, ErroEmail, comImap, listarPastas, listarMensagens, lerMensagem, lerConversa, marcarPastaInteira, criarPasta, renomearPasta, apagarPasta, ErroPasta, baixarAnexo, agir, smtp,
+  SERVIDORES, ErroEmail, comImap, listarPastas, listarMensagens, lerMensagem, lerConversa, marcarPastaInteira, salvarRascunho, apagarRascunho, criarPasta, renomearPasta, apagarPasta, ErroPasta, baixarAnexo, agir, smtp,
   guardarEnviado, marcarRespondida, anexosDoOriginal, naoLidasEntrada, type Credencial, type AcaoMensagem,
 } from "../_shared/email-cliente.ts";
-import { nomeCurtoPessoa, cargoFormatado, deBase64, paraBase64, emailValido, lerEnderecos, montarMensagem, textoDeHtml } from "../_shared/email-texto.mjs";
+import { nomeCurtoPessoa, cargoFormatado, cabecalhoRascunho, deBase64, paraBase64, emailValido, lerEnderecos, montarMensagem, textoDeHtml } from "../_shared/email-texto.mjs";
 
 const U = Deno.env.get("SUPABASE_URL")!;
 const K = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SB_SECRET_KEY")!;
@@ -286,6 +286,44 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
+    if (acao === "salvarRascunho") {
+      // Rascunho: sem validar destinatário/assunto (está pela metade). Guarda só o texto que a
+      // pessoa escreveu; assinatura e mensagem original voltam a ser montadas ao enviar.
+      const c = await pegarConta(body.conta);
+      const lista = (v: unknown) => (Array.isArray(v) ? v.map((x) => txt(x, 320)).join(",") : txt(v, 5000));
+      const para = lerEnderecos(lista(body.para)), cc = lerEnderecos(lista(body.cc)), cco = lerEnderecos(lista(body.cco));
+      const html = String(body.html ?? "").slice(0, 2_000_000);
+      const anexos: { nome: string; tipo: string; bytes: Uint8Array }[] = [];
+      let total = 0;
+      for (const a of (Array.isArray(body.anexos) ? body.anexos : []).slice(0, 30)) {
+        const bytes = deBase64(String(a?.base64 ?? ""));
+        total += bytes.length;
+        if (total > LIMITE_ANEXOS) return json({ erro: "Os anexos passam de 18 MB." }, 400);
+        anexos.push({ nome: txt(a?.nome, 200) || "anexo", tipo: txt(a?.tipo, 120) || "application/octet-stream", bytes });
+      }
+      const info = body.info && typeof body.info === "object" ? body.info : {};
+      const inReplyTo = /^<[^<>\s]+>$/.test(txt(body.inReplyTo, 300)) ? txt(body.inReplyTo, 300) : undefined;
+      const referencias = (Array.isArray(body.referencias) ? body.referencias : []).map((x: unknown) => txt(x, 300)).filter((x: string) => /^<[^<>\s]+>$/.test(x)).slice(-20);
+      const messageId = `<${crypto.randomUUID()}@${c.email.split("@")[1] || "minaslab.online"}>`;
+      const mensagem = montarMensagem({
+        de: { nome: txt(c.nome_exibicao, 120) || nomeCurtoPessoa(nomePessoa), email: c.email },
+        para, cc, cco, assunto: txt(body.assunto, 300), html, texto: textoDeHtml(html), messageId, inReplyTo, referencias, anexos,
+        extras: [cabecalhoRascunho({
+          modo: txt(info.modo, 20) || "novo",
+          origem: info.origem && typeof info.origem === "object" ? { pasta: txt(info.origem.pasta, 400), uid: inteiro(info.origem.uid) } : null,
+          comOriginal: info.comOriginal !== false, anexosOriginais: info.anexosOriginais === true,
+        })],
+      });
+      const r = await comImap(await credencial(c), (imap) => salvarRascunho(imap, mensagem, messageId, inteiro(body.substituir) || undefined));
+      return json({ ok: true, ...r });
+    }
+
+    if (acao === "apagarRascunho") {
+      const c = await pegarConta(body.conta);
+      await comImap(await credencial(c), (imap) => apagarRascunho(imap, inteiro(body.uid)));
+      return json({ ok: true });
+    }
+
     if (acao === "enviar") {
       const c = await pegarConta(body.conta);
       const lista = (v: unknown) => (Array.isArray(v) ? v.map((x) => txt(x, 320)).join(",") : txt(v, 5000));
@@ -334,6 +372,8 @@ Deno.serve(async (req) => {
         // O Gmail já guarda em "Enviados" sozinho; a Hostinger não — guardamos a cópia lá.
         if (c.provedor !== "gmail") { try { await guardarEnviado(imap, mensagem); } catch { /* enviado mesmo assim */ } }
         if (origem?.uid && origem.pasta && origem.modo === "responder") { try { await marcarRespondida(imap, origem.pasta, origem.uid); } catch { /* ok */ } }
+        // Enviado a partir de um rascunho: o rascunho sai da pasta Rascunhos.
+        if (inteiro(body.rascunho)) { try { await apagarRascunho(imap, inteiro(body.rascunho)); } catch { /* ok */ } }
       });
       return json({ ok: true });
     }

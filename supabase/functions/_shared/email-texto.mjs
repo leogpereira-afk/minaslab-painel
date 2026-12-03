@@ -338,6 +338,8 @@ export function montarMensagem(o) {
     ...((o.referencias || []).length ? [`References: ${o.referencias.join(" ")}`] : []),
     "MIME-Version: 1.0",
     "X-Mailer: MinasLab Painel",
+    ...((o.cco || []).length ? [`Bcc: ${o.cco.map(enderecoCab).join(", ")}`] : []), // só em rascunho (não vai pelo SMTP)
+    ...(o.extras || []),
   ];
   const parteTexto = ["Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", quebra76(paraBase64(enc.encode(o.texto || "")))].join("\r\n");
   const parteHtml = ["Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", quebra76(paraBase64(enc.encode(o.html || "")))].join("\r\n");
@@ -361,6 +363,19 @@ export function montarMensagem(o) {
     ].join("\r\n"))]);
   }
   return enc.encode(h.join("\r\n") + "\r\n" + corpo);
+}
+
+// Rascunho do painel: guarda num cabeçalho como continuar (responder/encaminhar qual mensagem,
+// com o original, levar os anexos do original). Base64 de JSON, para passar intacto.
+export function cabecalhoRascunho(info) {
+  return `X-ML-Rascunho: ${paraBase64(enc.encode(JSON.stringify(info || {})))}`;
+}
+export function lerCabecalhoRascunho(valor) {
+  try {
+    const bin = atob(String(valor || "").replace(/\s+/g, ""));
+    const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (ch) => ch.charCodeAt(0))));
+    return o && typeof o === "object" ? o : null;
+  } catch { return null; }
 }
 
 // "Re: " / "Enc: " sem acumular ("Re: Re: Re:").

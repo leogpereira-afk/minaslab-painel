@@ -154,3 +154,15 @@ test("pastas: nome IMAP da pasta nova / renomeada", async () => {
   assert.equal(nomeDaNovaPasta(g, null, "Fornecedores").id, "Fornecedores");
   assert.equal(nomeDaNovaPasta(g, "Clientes", "Vale S.A.").id, "Clientes/Vale S.A.");
 });
+
+test("rascunho: cabeçalho X-ML-Rascunho vai e volta, Bcc só no rascunho", async () => {
+  const { cabecalhoRascunho, lerCabecalhoRascunho, montarMensagem } = await import("../../supabase/functions/_shared/email-texto.mjs");
+  const info = { modo: "responder", origem: { pasta: "INBOX.Boletos e NF 2025", uid: 42 }, comOriginal: true, anexosOriginais: false };
+  const cab = cabecalhoRascunho(info);
+  assert.match(cab, /^X-ML-Rascunho: [A-Za-z0-9+/=]+$/);
+  assert.deepEqual(lerCabecalhoRascunho(cab.slice("X-ML-Rascunho: ".length)), info);
+  assert.equal(lerCabecalhoRascunho("lixo%%"), null);
+  const txt = new TextDecoder().decode(montarMensagem({ de: { email: "a@b.com" }, para: [], cco: [{ email: "x@y.com" }], assunto: "Teste", html: "<p>oi</p>", messageId: "<1@b>", extras: [cab] }));
+  assert.match(txt, /\r\nBcc: x@y\.com\r\n/);
+  assert.match(txt, /\r\nX-ML-Rascunho: /);
+});
