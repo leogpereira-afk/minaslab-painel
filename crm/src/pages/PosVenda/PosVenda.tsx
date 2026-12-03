@@ -7,6 +7,7 @@ import { Modal } from '../../components/ui/Modal'
 import { UserAvatar } from '../../components/users/UserAvatar'
 import { useAuth } from '../../hooks/useAuth'
 import { supabase } from '../../services/supabase'
+import { syncAgendamento, syncPendentes } from '../../lib/calendarSync'
 import { AgendaMesModal, type AgendaCliente } from './AgendaMes'
 
 type Person={id:string;nome:string|null;avatar_url:string|null}
@@ -42,7 +43,7 @@ export function PosVenda(){
     fetchAll<Person>((from,to)=>supabase.from('profiles').select('id,nome,avatar_url').eq('ativo',true).order('nome').range(from,to)),
     fetchAll<ServiceOrderMonth>((from,to)=>supabase.from('ordens_servico').select('id,contrato_id,cliente_id,data_agendamento,data_recepcao,created_at').not('contrato_id','is',null).is('deleted_at',null).order('id').range(from,to))
   ]);if(a.error||b.error||c.error)setError(a.error?.message||b.error?.message||c.error?.message||'Erro ao carregar recorrências');else{const data=a.data;const months:Record<string,string[]>={};for(const os of c.data){const date=os.data_recepcao||os.data_agendamento||os.created_at;if(!date)continue;const month=date.slice(0,7);if(os.contrato_id){const current=months[os.contrato_id]||[];if(!current.includes(month))months[os.contrato_id]=[...current,month]}if(os.cliente_id){const clientKey=`CLIENTE:${os.cliente_id}`;const current=months[clientKey]||[];if(!current.includes(month))months[clientKey]=[...current,month]}}setRows(data);setPeople(b.data);setExecutedMonths(months);if(selected){const fresh=data.find(x=>x.id===selected.id)||null;setSelected(fresh)}}setLoading(false)}
-  useEffect(()=>{void load()},[])
+  useEffect(()=>{void load();void syncPendentes().then(n=>{if(n)void load()})},[])
   useEffect(()=>{if(!selected){setHistory([]);setServiceOrders([]);return}void loadHistory(selected.id);void loadServiceOrders(selected.contrato_id)},[selected?.id,selected?.contrato_id])
   async function loadHistory(id:string){const{data,error}=await supabase.from('recorrencias_historico').select('id,tipo,descricao,ocorrido_em,usuario_id').eq('recorrencia_id',id).order('ocorrido_em',{ascending:false}).limit(20);if(!error)setHistory((data||[]) as Hist[])}
   async function loadServiceOrders(contratoId:string){const{data,error}=await supabase.from('ordens_servico').select('id,numero_os,status_os,data_agendamento,data_recepcao,created_at').eq('contrato_id',contratoId).is('deleted_at',null).order('created_at',{ascending:false}).limit(100);if(!error)setServiceOrders((data||[]) as ServiceOrder[])}
@@ -111,9 +112,12 @@ export function PosVenda(){
       return
     }
     const{error:historyError}=await supabase.from('recorrencias_historico').insert({recorrencia_id:selected.id,tipo:'AGENDAMENTO',descricao:`Coleta agendada para ${new Date(start).toLocaleString('pt-BR')} e vinculada à Agenda e Coletas.`,usuario_id:profile?.id??null})
+    // envia ao Google Agenda (antes os agendamentos feitos aqui ficavam só no CRM)
+    const calendarOk=await syncAgendamento(agendaId)
     setSaving(false)
     setScheduleOpen(false)
     if(historyError)setError(`Agendamento e coleta salvos, mas o histórico não pôde ser registrado: ${historyError.message}`)
+    else if(!calendarOk)setError('Agendamento e coleta salvos no CRM, mas o Google Agenda não respondeu. Ele será enviado de novo automaticamente.')
     await load()
   }
   const allFilteredChecked=filtered.length>0&&filtered.every(r=>checked.has(r.id))

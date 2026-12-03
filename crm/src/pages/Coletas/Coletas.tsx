@@ -5,6 +5,7 @@ import { Modal } from '../../components/ui/Modal'
 import { PageShell } from '../../components/ui/PageShell'
 import { UserAvatar } from '../../components/users/UserAvatar'
 import { supabase } from '../../services/supabase'
+import { syncPendentes } from '../../lib/calendarSync'
 import { useAuth } from '../../hooks/useAuth'
 import { SearchSelect } from '../../components/ui/SearchSelect'
 import { currentPeriod } from '../../lib/period'
@@ -45,6 +46,7 @@ export function Coletas({onOpenHistory}:{onOpenHistory?:()=>void}={}){
 
  async function load(){setLoading(true);try{const{data,error}=await supabase.rpc('crm_coletas_list',{p_query:debouncedQuery||null,p_status:status==='TODOS'?null:status,p_period:period==='TODOS'?null:period,p_month:month==='TODOS'?null:Number(month),p_collector:collector==='TODOS'?null:collector,p_city:city==='TODAS'?null:city,p_page:page,p_page_size:PAGE});if(error)throw error;const next=(data??emptyResult) as RpcResult;setResult({...emptyResult,...next,cards:{...emptyResult.cards,...(next.cards??{})},summary:{...emptyResult.summary,...(next.summary??{})},rows:next.rows??[],cities:next.cities??[]});setError('')}catch(err){setResult(emptyResult);setError(err instanceof Error?err.message:'Erro ao carregar coletas.')}finally{setLoading(false)}}
  useEffect(()=>{void load()},[page,debouncedQuery,status,period,month,collector,city])
+ useEffect(()=>{void syncPendentes().then(n=>{if(n)void load()})},[])
 
  const rows:Row[]=(result.rows??[]).map(r=>({...r,os:r.reference_label||'Sem vínculo',collectorAvatar:r.collector_avatar||null}))
  const pages=Math.max(1,Math.ceil(result.total/PAGE));const start=result.total?(page-1)*PAGE+1:0;const end=Math.min(page*PAGE,result.total)

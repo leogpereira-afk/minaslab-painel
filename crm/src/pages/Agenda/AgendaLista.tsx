@@ -5,6 +5,7 @@ import { Modal } from '../../components/ui/Modal'
 import { PageShell } from '../../components/ui/PageShell'
 import { useAuth } from '../../hooks/useAuth'
 import { supabase } from '../../services/supabase'
+import { syncPendentes } from '../../lib/calendarSync'
 import { SearchSelect } from '../../components/ui/SearchSelect'
 
 type AgendaRow = {
@@ -144,7 +145,7 @@ export function AgendaLista() {
     }
   }
 
-  useEffect(() => { void load() }, [])
+  useEffect(() => { void load(); void syncPendentes().then(n => { if (n) void load() }) }, [])
 
   // Contratos recorrentes ativos do cliente escolhido: o agendamento pode já preencher o Cliente Recorrente.
   useEffect(() => {
