@@ -1,3 +1,4 @@
+import { fetchAllRows } from '../../lib/fetchAll'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, Building2, Edit3, Handshake } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -35,7 +36,7 @@ export function LeadDetalhe(){
     if(!id)return
     const[a,b,g]=await Promise.all([
       supabase.from('leads').select('id,nome,telefone_whatsapp,origem,assunto,resumo,status,tipo_analise,cliente_convertido_id,contato_convertido_id').eq('id',id).single(),
-      supabase.from('clientes').select('id,razao_social,nome_fantasia,cpf_cnpj_original').is('deleted_at',null).eq('ativo',true).order('razao_social',{ascending:true}).limit(500),
+      fetchAllRows((f,t)=>supabase.from('clientes').select('id,razao_social,nome_fantasia,cpf_cnpj_original').is('deleted_at',null).eq('ativo',true).order('razao_social',{ascending:true}).order('id').range(f,t)),
       supabase.from('grupos').select('nome').eq('ativo',true).is('deleted_at',null).order('nome'),
     ])
     if(a.error||b.error||g.error)setError(a.error?.message||b.error?.message||g.error?.message||'Erro')

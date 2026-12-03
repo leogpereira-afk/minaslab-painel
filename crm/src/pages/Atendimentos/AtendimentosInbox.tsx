@@ -1,3 +1,4 @@
+import { fetchAllRows } from '../../lib/fetchAll'
 import { useCallback,useEffect,useMemo,useRef,useState } from 'react'
 import { ArrowRight,Building2,Check,ChevronRight,ClipboardList,FileText,History,Mail,MessageCircle,Paperclip,Pencil,RefreshCw,Reply,Save,Search,Send,UserRoundPlus,X } from 'lucide-react'
 import { Link,useNavigate } from 'react-router-dom'
@@ -54,24 +55,23 @@ export function AtendimentosInbox(){
 
  async function load(){
   setLoading(true);setError('')
-  const[a,l,c,ct,i,p,o,pr,co,li,g]=await Promise.all([
-   supabase.from('atendimentos').select('id,lead_id,cliente_id,contato_id,ocorrido_em,canal,assunto,resumo,external_id,source_system,usuario_id').order('ocorrido_em',{ascending:false}).limit(3000),
-   supabase.from('leads').select('id,nome,telefone_whatsapp,origem,assunto,status,tipo_analise,responsavel_id,data_primeiro_atendimento,resumo,cliente_convertido_id,contato_convertido_id,email_contato,empresa_contato,chatpro_situacao,chatpro_aberto_em,chatpro_finalizado_em,chatpro_finalizado_por,chatpro_responsavel,chatpro_protocolo,chatpro_motivo,chatpro_nps,chatpro_setor').is('deleted_at',null).order('data_primeiro_atendimento',{ascending:false}).limit(3000),
-   supabase.from('clientes').select('id,nome_fantasia,razao_social,telefone_principal,email_principal').is('deleted_at',null).limit(5000),
-   supabase.from('contatos').select('id,cliente_id,nome,telefone,whatsapp,email').is('deleted_at',null).eq('ativo',true).limit(5000),
-   supabase.from('interacoes').select('id,lead_id,cliente_id,contato_id,ocorrido_em,descricao,tipo').order('ocorrido_em',{ascending:true}).limit(7000),
+  const[a,l,c,ct,p,o,pr,co,li,g]=await Promise.all([
+   fetchAllRows((f,t)=>supabase.from('atendimentos').select('id,lead_id,cliente_id,contato_id,ocorrido_em,canal,assunto,resumo,external_id,source_system,usuario_id').order('ocorrido_em',{ascending:false}).order('id').range(f,t)),
+   fetchAllRows((f,t)=>supabase.from('leads').select('id,nome,telefone_whatsapp,origem,assunto,status,tipo_analise,responsavel_id,data_primeiro_atendimento,resumo,cliente_convertido_id,contato_convertido_id,email_contato,empresa_contato,chatpro_situacao,chatpro_aberto_em,chatpro_finalizado_em,chatpro_finalizado_por,chatpro_responsavel,chatpro_protocolo,chatpro_motivo,chatpro_nps,chatpro_setor').is('deleted_at',null).order('data_primeiro_atendimento',{ascending:false}).order('id').range(f,t)),
+   fetchAllRows((f,t)=>supabase.from('clientes').select('id,nome_fantasia,razao_social,telefone_principal,email_principal').is('deleted_at',null).order('id').range(f,t)),
+   fetchAllRows((f,t)=>supabase.from('contatos').select('id,cliente_id,nome,telefone,whatsapp,email').is('deleted_at',null).eq('ativo',true).order('id').range(f,t)),
    supabase.from('profiles').select('id,nome,ativo').order('nome'),
-   supabase.from('oportunidades').select('id,cliente_id,titulo,status,estagio').is('deleted_at',null).limit(3000),
-   supabase.from('propostas').select('id,cliente_id,oportunidade_id,numero_proposta,status,valor').is('deleted_at',null).limit(3000),
-   supabase.from('contratos').select('id,cliente_id,numero_contrato,status,proposta_origem_referencia').is('deleted_at',null).limit(3000),
+   fetchAllRows((f,t)=>supabase.from('oportunidades').select('id,cliente_id,titulo,status,estagio').is('deleted_at',null).order('id').range(f,t)),
+   fetchAllRows((f,t)=>supabase.from('propostas').select('id,cliente_id,oportunidade_id,numero_proposta,status,valor').is('deleted_at',null).order('id').range(f,t)),
+   fetchAllRows((f,t)=>supabase.from('contratos').select('id,cliente_id,numero_contrato,status,proposta_origem_referencia').is('deleted_at',null).order('id').range(f,t)),
    supabase.from('crm_listas').select('tipo,valor').eq('ativo',true).in('tipo',['ORIGEM_ATENDIMENTO','ETAPA_PIPELINE','OPORTUNIDADE_SERVICO']).order('ordem'),
    supabase.from('grupos').select('nome').eq('ativo',true).is('deleted_at',null).order('nome')
   ])
-  const e=a.error||l.error||c.error||ct.error||i.error||p.error||o.error||pr.error||co.error||li.error||g.error
+  const e=a.error||l.error||c.error||ct.error||p.error||o.error||pr.error||co.error||li.error||g.error
   if(e)setError(e.message);else{
-   setAtendimentos((a.data??[]) as Atendimento[]);setLeads((l.data??[]) as Lead[]);setClientes((c.data??[]) as Cliente[]);setContatos((ct.data??[]) as Contato[]);setInteracoes((i.data??[]) as Interacao[]);setPerfis((p.data??[]) as Perfil[]);setOportunidades((o.data??[]) as Oportunidade[]);setPropostas((pr.data??[]) as Proposta[]);setContratos((co.data??[]) as Contrato[]);setListas((li.data??[]) as Lista[]);setGrupos((g.data??[]) as Grupo[])
+   setAtendimentos((a.data??[]) as Atendimento[]);setLeads((l.data??[]) as Lead[]);setClientes((c.data??[]) as Cliente[]);setContatos((ct.data??[]) as Contato[]);setInteracoesVersao(v=>v+1);setPerfis((p.data??[]) as Perfil[]);setOportunidades((o.data??[]) as Oportunidade[]);setPropostas((pr.data??[]) as Proposta[]);setContratos((co.data??[]) as Contrato[]);setListas((li.data??[]) as Lista[]);setGrupos((g.data??[]) as Grupo[])
   }
-  const[mc,uc,em]=await Promise.all([supabase.from('chatpro_motivos').select('id,nome,ativo').order('nome'),supabase.from('chatpro_usuarios').select('id,nome,perfil_id,ativo').order('nome'),supabase.from('email_mensagens').select('lead_id,recebido_em').not('lead_id','is',null).order('recebido_em',{ascending:false}).limit(5000)])
+  const[mc,uc,em]=await Promise.all([supabase.from('chatpro_motivos').select('id,nome,ativo').order('nome'),supabase.from('chatpro_usuarios').select('id,nome,perfil_id,ativo').order('nome'),fetchAllRows((f,t)=>supabase.from('email_mensagens').select('lead_id,recebido_em').not('lead_id','is',null).order('recebido_em',{ascending:false}).order('id').range(f,t))])
   if(!em.error){const mapa=new Map<string,string>();for(const r of (em.data??[]) as {lead_id:string;recebido_em:string}[])if(!mapa.has(r.lead_id))mapa.set(r.lead_id,r.recebido_em);setEmailLeads(mapa)}
   if(!mc.error)setMotivosChat((mc.data??[]) as MotivoChat[]);if(!uc.error)setUsuariosChat((uc.data??[]) as UsuarioChat[])
   setLoading(false)
@@ -110,6 +110,18 @@ export function AtendimentosInbox(){
  const pipelineStages=listas.filter(x=>x.tipo==='ETAPA_PIPELINE').map(x=>x.valor)
  const services=listas.filter(x=>x.tipo==='OPORTUNIDADE_SERVICO').map(x=>x.valor)
  const analysisTypes=grupos.map(x=>x.nome)
+ // Histórico só do atendimento aberto (são ~28 mil interações no total; carregar todas travava em 1.000)
+ const[interacoesVersao,setInteracoesVersao]=useState(0)
+ useEffect(()=>{
+  let vivo=true
+  const filters:string[]=[]
+  if(selected?.lead?.id)filters.push(`lead_id.eq.${selected.lead.id}`)
+  if(selected?.contato?.id)filters.push(`contato_id.eq.${selected.contato.id}`)
+  if(selectedClientId)filters.push(`cliente_id.eq.${selectedClientId}`)
+  if(!filters.length){setInteracoes([]);return}
+  void fetchAllRows<Interacao>((f,t)=>supabase.from('interacoes').select('id,lead_id,cliente_id,contato_id,ocorrido_em,descricao,tipo').or(filters.join(',')).order('ocorrido_em',{ascending:true}).order('id').range(f,t),5000).then(r=>{if(vivo&&!r.error)setInteracoes(r.data)})
+  return()=>{vivo=false}
+ },[selected?.lead?.id,selected?.contato?.id,selectedClientId,interacoesVersao])
  const loadConversation=useCallback(async()=>{
   if(!selected?.chatpro){setConversationMessages([]);setConversationError('');return}
   const filters:string[]=[]
@@ -120,9 +132,9 @@ export function AtendimentosInbox(){
   if(selectedClientId)filters.push(`cliente_id.eq.${selectedClientId}`)
   if(filters.length===0){setConversationMessages([]);return}
   setConversationLoading(true)
-  const{data,error:e}=await supabase.from('interacoes').select('id,lead_id,cliente_id,contato_id,ocorrido_em,descricao,tipo,source_system,external_id,phone_e164,direction,message_kind,message_text,media_url,media_mime,media_name,delivery_status').eq('source_system','CHATPRO').or(filters.join(',')).order('ocorrido_em',{ascending:true}).limit(500)
+  const{data,error:e}=await supabase.from('interacoes').select('id,lead_id,cliente_id,contato_id,ocorrido_em,descricao,tipo,source_system,external_id,phone_e164,direction,message_kind,message_text,media_url,media_mime,media_name,delivery_status').eq('source_system','CHATPRO').or(filters.join(',')).order('ocorrido_em',{ascending:false}).limit(500)
   if(e)setConversationError(e.message)
-  else{setConversationMessages((data??[]) as Interacao[]);setConversationError('')}
+  else{setConversationMessages(((data??[]) as Interacao[]).reverse());setConversationError('')}
   setConversationLoading(false)
  },[selected?.key,selected?.chatpro,selected?.fone,selected?.lead?.id,selected?.contato?.id,selectedClientId])
  useEffect(()=>{void loadConversation();if(!selected?.chatpro)return;const timer=window.setInterval(()=>void loadConversation(),10000);return()=>window.clearInterval(timer)},[loadConversation,selected?.chatpro])

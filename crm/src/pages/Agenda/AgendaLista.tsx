@@ -1,3 +1,4 @@
+import { fetchAllRows } from '../../lib/fetchAll'
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarDays, CheckCircle2, Edit3, ExternalLink, Plus, RefreshCw, Search } from 'lucide-react'
 import { Modal } from '../../components/ui/Modal'
@@ -116,10 +117,10 @@ export function AgendaLista() {
     setLoading(true)
     setError(null)
     const [agendaRes, clientesRes, osRes, propostasRes, perfisRes] = await Promise.all([
-      supabase.from('agendamentos').select('*').is('deleted_at', null).order('inicio', { ascending: false }).limit(500),
-      supabase.from('clientes').select('id,nome_fantasia,razao_social').is('deleted_at', null).order('nome_fantasia').limit(1000),
-      supabase.from('ordens_servico').select('id,cliente_id,numero_os').is('deleted_at', null).order('created_at', { ascending: false }).limit(1000),
-      supabase.from('propostas').select('id,cliente_id,numero_proposta').is('deleted_at', null).order('created_at', { ascending: false }).limit(1000),
+      fetchAllRows((f,t)=>supabase.from('agendamentos').select('*').is('deleted_at', null).order('inicio', { ascending: false }).order('id').range(f,t)),
+      fetchAllRows((f,t)=>supabase.from('clientes').select('id,nome_fantasia,razao_social').is('deleted_at', null).order('nome_fantasia').order('id').range(f,t)),
+      fetchAllRows((f,t)=>supabase.from('ordens_servico').select('id,cliente_id,numero_os').is('deleted_at', null).order('created_at', { ascending: false }).order('id').range(f,t)),
+      fetchAllRows((f,t)=>supabase.from('propostas').select('id,cliente_id,numero_proposta').is('deleted_at', null).order('created_at', { ascending: false }).order('id').range(f,t)),
       supabase.from('profiles').select('id,nome').eq('ativo', true).order('nome').limit(500),
     ])
     const firstError = agendaRes.error || clientesRes.error || osRes.error || propostasRes.error || perfisRes.error

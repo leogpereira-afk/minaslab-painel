@@ -1,3 +1,4 @@
+import { fetchAllRows } from '../../lib/fetchAll'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, CheckCircle2, Clock3, Eye, Headphones, PhoneCall, RefreshCw, Search, UsersRound } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -25,7 +26,7 @@ export function PrimeiroAtendimento(){
    supabase.from('crm_listas').select('valor').eq('tipo','ORIGEM_ATENDIMENTO').eq('ativo',true).order('ordem'),
    supabase.from('grupos').select('nome').eq('ativo',true).is('deleted_at',null).order('nome'),
    supabase.from('profiles').select('id,nome,avatar_url,ativo').order('nome'),
-   supabase.from('leads').select('id,nome,telefone_whatsapp,origem,assunto,tipo_analise,status,data_primeiro_atendimento,resumo,responsavel_id').is('deleted_at',null).order('data_primeiro_atendimento',{ascending:false}).limit(1000),
+   fetchAllRows((f,t)=>supabase.from('leads').select('id,nome,telefone_whatsapp,origem,assunto,tipo_analise,status,data_primeiro_atendimento,resumo,responsavel_id').is('deleted_at',null).order('data_primeiro_atendimento',{ascending:false}).order('id').range(f,t)),
    supabase.from('interacoes').select('lead_id,ocorrido_em,descricao').not('lead_id','is',null).order('ocorrido_em',{ascending:false}).limit(2000),
   ]);const err=originResult.error||groupResult.error||userResult.error||leadResult.error||interactionResult.error;if(err){setError(err.message);return}setOrigins((originResult.data??[]).map(x=>({value:String(x.valor),label:String(x.valor)})));setAnalysisTypes((groupResult.data??[]).map(x=>({value:String(x.nome),label:String(x.nome)})));setUsers((userResult.data??[]) as User[]);const loadedLeads=(leadResult.data??[]) as Lead[];setLeads(loadedLeads);setSelected(current=>current?loadedLeads.find(item=>item.id===current.id)??loadedLeads[0]??null:loadedLeads[0]??null);setInteractions((interactionResult.data??[]) as LastInteraction[])}
  useEffect(()=>{void loadBase()},[]);useEffect(()=>{if(!form.responsavel_id&&profile?.id)setForm(f=>({...f,responsavel_id:profile.id}))},[profile?.id])

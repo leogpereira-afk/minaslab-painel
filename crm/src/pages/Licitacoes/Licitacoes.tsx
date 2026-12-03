@@ -1,3 +1,4 @@
+import { fetchAllRows } from '../../lib/fetchAll'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Bell, CalendarClock, Download, Edit3, Eye, FileText, Gavel, Plus, RefreshCw, Target, Trash2, Trophy, Upload, Users } from 'lucide-react'
 import { PageShell } from '../../components/ui/PageShell'
@@ -49,8 +50,8 @@ export function Licitacoes(){
  const load=useCallback(async()=>{setLoading(true);setError('');const[b,c,p,k,u]=await Promise.all([
   supabase.from('licitacoes').select('*').is('deleted_at',null).order('data_sessao',{ascending:true,nullsFirst:false}),
   supabase.from('clientes').select('id,razao_social,nome_fantasia').is('deleted_at',null).eq('ativo',true).order('razao_social'),
-  supabase.from('propostas').select('id,numero_proposta').is('deleted_at',null).eq('ativo',true).order('created_at',{ascending:false}).limit(500),
-  supabase.from('contratos').select('id,numero_contrato').is('deleted_at',null).eq('ativo',true).order('created_at',{ascending:false}).limit(500),
+  fetchAllRows<{id:string;numero_proposta:string|null}>((f,t)=>supabase.from('propostas').select('id,numero_proposta').is('deleted_at',null).eq('ativo',true).order('created_at',{ascending:false}).order('id').range(f,t)),
+  fetchAllRows<{id:string;numero_contrato:string|null}>((f,t)=>supabase.from('contratos').select('id,numero_contrato').is('deleted_at',null).eq('ativo',true).order('created_at',{ascending:false}).order('id').range(f,t)),
   supabase.from('profiles').select('id,nome').eq('ativo',true).order('nome')])
   const fail=b.error||c.error||p.error||k.error||u.error;if(fail)setError(fail.message);else{setRows((b.data??[]) as Bid[]);setClients((c.data??[]).map(x=>({value:x.id,label:x.nome_fantasia||x.razao_social||'Cliente sem nome'})));setProposals((p.data??[]).map(x=>({value:x.id,label:x.numero_proposta||'Proposta sem número'})));setContracts((k.data??[]).map(x=>({value:x.id,label:x.numero_contrato||'Contrato sem número'})));setProfiles((u.data??[]).map(x=>({value:x.id,label:x.nome||'Usuário sem nome'})))}setLoading(false)},[])
  useEffect(()=>{void load()},[load])
