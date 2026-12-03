@@ -4,7 +4,7 @@
 import PostalMime from "https://esm.sh/postal-mime@2.4.4";
 import {
   aspas, conjuntoUids, deBase64, lerLinhaFetch, lerLinhaList, lerLinhaStatus, lerSearch, limparHtml,
-  htmlDeTexto, organizarPastas, assuntoBase, mesmaConversa, textoDeHtml, lerCabecalhos, idsDeCabecalho, ligadasPorResposta, pastaDecodificar, paraBase64, nomeDaNovaPasta, nomeRenomeado, resumoDaMensagem, lerEnderecos, dataIso,
+  htmlDeTexto, organizarPastas, assuntoBase, mesmaConversa, textoDeHtml, lerCabecalhos, idsDeCabecalho, ligadasPorResposta, pastaDecodificar, paraBase64, nomeDaNovaPasta, nomeRenomeado, lerCabecalhoRascunho, resumoDaMensagem, lerEnderecos, dataIso,
 } from "./email-texto.mjs";
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -335,6 +335,10 @@ export async function lerMensagem(imap: Imap, pasta: string, uid: number, marcar
     data: m.date ? dataIso(m.date) : null,
     messageId: m.messageId || null,
     referencias: String(m.references || "").split(/\s+/).filter((x) => /^<.+>$/.test(x)),
+    inReplyTo: String(m.inReplyTo || "").trim() || null,
+    rascunho: flags.includes("\\draft") || (m.headers || []).some((h: any) => h.key === "x-ml-rascunho")
+      ? (lerCabecalhoRascunho((m.headers || []).find((h: any) => h.key === "x-ml-rascunho")?.value) || {})
+      : null,
     html,
     texto: m.text || "",
     anexos: anexos.map((a, i) => ({ indice: i, nome: a.filename || `anexo-${i + 1}`, tipo: a.mimeType, tamanho: tamanhoDe(a.content), oculto: embutidos.has(a) }))
@@ -471,6 +475,34 @@ export async function guardarEnviado(imap: Imap, mensagem: Uint8Array) {
   if (!enviados) return false;
   await imap.ok("APPEND ", ...nomeCmd(enviados), " (\\Seen) ", mensagem);
   return true;
+}
+
+// ---------------------------------------------------------------- rascunhos
+// Guarda na pasta Rascunhos da própria caixa (aparece também no webmail/Gmail). Devolve o UID
+// novo; se veio `substituir`, apaga a versão anterior (cada salvamento troca o rascunho).
+export async function salvarRascunho(imap: Imap, mensagem: Uint8Array, messageId: string, substituir?: number) {
+  const pasta = await pastaDoTipo(imap, "rascunhos");
+  if (!pasta) throw new ErroEmail("Esta caixa não tem pasta de Rascunhos.");
+  const r = await imap.ok("APPEND ", ...nomeCmd(pasta), " (\\Seen \\Draft) ", mensagem);
+  let uid = Number((String(r.status || "").match(/APPENDUID\s+\d+\s+(\d+)/i) || [])[1]) || 0;
+  await selecionar(imap, pasta, false);
+  if (!uid) { // servidor sem UIDPLUS: acha pelo Message-ID
+    const s = await imap.cmd("UID SEARCH HEADER Message-ID ", aspas(messageId));
+    uid = s.ok ? Math.max(0, ...lerSearch(s.linhas)) : 0;
+  }
+  if (substituir && substituir !== uid) await apagarUid(imap, substituir);
+  return { pasta, uid };
+}
+export async function apagarRascunho(imap: Imap, uid: number) {
+  const pasta = await pastaDoTipo(imap, "rascunhos");
+  if (!pasta || !uid) return;
+  await selecionar(imap, pasta, false);
+  await apagarUid(imap, uid);
+}
+async function apagarUid(imap: Imap, uid: number) {
+  await imap.cmd(`UID STORE ${uid} +FLAGS.SILENT (\\Deleted)`);
+  const x = await imap.cmd(`UID EXPUNGE ${uid}`);
+  if (!x.ok) await imap.cmd("EXPUNGE");
 }
 
 export async function marcarRespondida(imap: Imap, pasta: string, uid: number) {

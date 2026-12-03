@@ -29,3 +29,5 @@ export const apagarPastaEmail = (conta, pasta) => chamar("apagarPasta", { conta,
 export const marcarPastaEmail = (conta, pasta, filtro, lida) => chamar("marcarPasta", { conta, pasta, filtro, lida }).then((r) => r.total);
 export const agirEmail = (conta, pasta, uids, tipo, destino) => chamar("agir", { conta, pasta, uids, tipo, destino });
 export const enviarEmail = (dados) => chamar("enviar", dados);
+export const salvarRascunhoEmail = (dados) => chamar("salvarRascunho", dados);
+export const apagarRascunhoEmail = (conta, uid) => chamar("apagarRascunho", { conta, uid });

@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { Aviso, CarregandoModulo, ErroModulo, Modal } from "../components/ui.jsx";
 import {
-  iniciarEmail, salvarCaixa, removerCaixa, lerPastas, listarEmails, abrirEmail, conversaEmail, baixarAnexoEmail, marcarPastaEmail, criarPastaEmail, renomearPastaEmail, apagarPastaEmail, agirEmail, enviarEmail,
+  iniciarEmail, salvarCaixa, removerCaixa, lerPastas, listarEmails, abrirEmail, conversaEmail, baixarAnexoEmail, marcarPastaEmail, criarPastaEmail, renomearPastaEmail, apagarPastaEmail, agirEmail, enviarEmail, salvarRascunhoEmail, apagarRascunhoEmail,
 } from "../services/email.js";
 import { assinaturaHtml, citacaoHtml } from "../lib/emailAssinatura.js";
 import { emailMudou } from "../lib/emailContador.js";
@@ -183,7 +183,33 @@ export default function Email() {
     } finally { setAtualizando(false); }
   }
 
+  // Rascunho (pasta Rascunhos): abre para continuar escrevendo, com tudo de volta.
+  async function continuarRascunho(m) {
+    if (escrita && !window.confirm("Já tem um e-mail sendo escrito. Fechar e abrir este rascunho?")) return;
+    setOcupado(true);
+    try {
+      const msg = await abrirEmail(conta.id, pastaId, m.uid);
+      const info = msg.rascunho || {};
+      const anexos = [];
+      for (const a of msg.anexos || []) {
+        const r = await baixarAnexoEmail(conta.id, pastaId, m.uid, a.indice);
+        anexos.push({ nome: r.nome || a.nome, tipo: r.tipo || a.tipo, tamanho: a.tamanho, base64: r.base64 });
+      }
+      let base = null;
+      if (info.origem?.pasta && info.origem?.uid && info.modo !== "novo") {
+        try { base = await abrirEmail(conta.id, info.origem.pasta, info.origem.uid); } catch { base = null; } // original apagado: segue como e-mail novo
+      }
+      setEscrita({
+        embutida: false, modo: base ? info.modo : "novo", base, contaId: conta.id, origemPasta: info.origem?.pasta,
+        para: listaTexto(msg.para), cc: listaTexto(msg.cc), cco: listaTexto(msg.cco), assunto: msg.assunto,
+        corpoHtml: msg.html, anexos, comOriginal: info.comOriginal !== false, anexosOriginais: info.anexosOriginais === true,
+        inReplyTo: msg.inReplyTo || undefined, referencias: msg.referencias, rascunho: { contaId: conta.id, uid: m.uid },
+      });
+    } catch (e) { erroMsg(e); } finally { setOcupado(false); }
+  }
+
   async function abrir(m) {
+    if (pasta?.tipo === "rascunhos") return continuarRascunho(m);
     setSel(m.uid); setAberta(null); setCarregandoMsg(true);
     try {
       const msg = await abrirEmail(conta.id, pastaId, m.uid);
@@ -231,6 +257,12 @@ export default function Email() {
       emailMudou();
     } catch (e) { erroMsg(e); } finally { setOcupado(false); }
   }
+
+  // Fechar sem enviar: o rascunho é guardado ao sair; na pasta Rascunhos, a lista atualiza.
+  const fecharEscrita = () => {
+    setEscrita(null);
+    if (pasta?.tipo === "rascunhos") setTimeout(() => carregarLista(true), 3000);
+  };
 
   function novaEscrita(modo, base, pastaDaBase = pastaId) {
     if (!conta) return;
@@ -507,7 +539,7 @@ export default function Email() {
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-1 sm:px-7">
                 <FormEscrever key={`${escrita.modo}-${escrita.base?.uid || "novo"}`} estado={escrita} contas={contas} assinaturaDe={assinaturaDe}
-                  aoFechar={() => setEscrita(null)}
+                  aoFechar={fecharEscrita}
                   aoEnviado={() => { setEscrita(null); setAviso({ tipo: "ok", texto: "E-mail enviado. A cópia fica em Enviados." }); atualizarTudo(); }} />
               </div>
             </div>
@@ -517,7 +549,7 @@ export default function Email() {
 
       <VisualizarAnexo previa={previa} aoFechar={() => setPrevia(null)} />
       <JanelaPasta estado={gerPasta} arvore={arvore} aoFechar={() => setGerPasta(null)} aoSalvar={salvarPasta} />
-      <Escrever estado={escrita?.embutida ? null : escrita} contas={contas} assinaturaDe={assinaturaDe} aoFechar={() => setEscrita(null)}
+      <Escrever estado={escrita?.embutida ? null : escrita} contas={contas} assinaturaDe={assinaturaDe} aoFechar={fecharEscrita}
         aoEnviado={() => { setEscrita(null); setAviso({ tipo: "ok", texto: "E-mail enviado. A cópia fica em Enviados." }); atualizarTudo(); }} />
       <FormCaixa aberto={!!caixaForm} inicial={caixaForm} ini={ini} aoFechar={() => setCaixaForm(null)}
         aoSalvar={(c) => { setCaixaForm(null); setContaId(c.id); setAviso({ tipo: "ok", texto: "Caixa salva." }); carregarInicio(); if (c.id === conta.id) carregarPastas(); }}
@@ -1015,7 +1047,7 @@ function CorpoCompleto({ m, aoBaixar, aoVer, aoRecolher, aoResponder }) {
 // ---------------------------------------------------------------- escrever / responder / encaminhar
 function Escrever({ estado, contas, assinaturaDe, aoFechar, aoEnviado }) {
   return <Modal titulo={!estado ? "" : estado.modo === "novo" ? "Nova mensagem" : estado.modo === "encaminhar" ? "Encaminhar" : "Responder"} aberto={!!estado} aoFechar={aoFechar} largura="max-w-3xl">
-    {estado && <FormEscrever key={`${estado.modo}-${estado.base?.uid || "novo"}`} estado={estado} contas={contas} assinaturaDe={assinaturaDe} aoFechar={aoFechar} aoEnviado={aoEnviado} />}
+    {estado && <FormEscrever key={`${estado.modo}-${estado.base?.uid || "novo"}-${estado.rascunho?.uid || ""}`} estado={estado} contas={contas} assinaturaDe={assinaturaDe} aoFechar={aoFechar} aoEnviado={aoEnviado} />}
   </Modal>;
 }
 
@@ -1023,12 +1055,22 @@ function FormEscrever({ estado, contas, assinaturaDe, aoFechar, aoEnviado }) {
   const [contaId, setContaId] = useState(estado.contaId);
   const [para, setPara] = useState(estado.para || "");
   const [cc, setCc] = useState(estado.cc || "");
-  const [cco, setCco] = useState("");
-  const [verCopias, setVerCopias] = useState(!!estado.cc);
+  const [cco, setCco] = useState(estado.cco || "");
+  const [verCopias, setVerCopias] = useState(!!(estado.cc || estado.cco));
   const [assunto, setAssunto] = useState(estado.assunto || "");
-  const [anexos, setAnexos] = useState([]);
-  const [comOriginal, setComOriginal] = useState(true);
-  const [anexosOriginais, setAnexosOriginais] = useState(true);
+  const [anexos, setAnexos] = useState(estado.anexos || []);
+  const [comOriginal, setComOriginal] = useState(estado.comOriginal ?? true);
+  const [anexosOriginais, setAnexosOriginais] = useState(estado.anexosOriginais ?? true);
+  // Rascunho: { contaId, uid } da versão guardada na pasta Rascunhos da caixa.
+  const [rascunho, setRascunho] = useState(estado.rascunho || null);
+  const [salvoEm, setSalvoEm] = useState(null);
+  const [salvandoRasc, setSalvandoRasc] = useState(false);
+  const terminou = useRef(false); // enviado ou descartado: não salva mais
+  const ultimoSalvo = useRef(null);
+  // O texto também fica guardado aqui: ao fechar a janela o editor já saiu da tela.
+  const htmlRef = useRef(estado.corpoHtml || "");
+  const htmlAtual = () => (editor.current ? editor.current.innerHTML : htmlRef.current);
+  const textoAtual = () => (editor.current ? editor.current.innerText : htmlRef.current.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " "));
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
   const editor = useRef(null);
@@ -1038,7 +1080,52 @@ function FormEscrever({ estado, contas, assinaturaDe, aoFechar, aoEnviado }) {
   const previaAssinatura = useMemo(() => assinaturaHtml(assinaturaDe(conta), { previa: true, base: BASE }), [conta]); // eslint-disable-line react-hooks/exhaustive-deps
   const totalAnexos = anexos.reduce((s, a) => s + a.tamanho, 0);
 
-  useEffect(() => { editor.current?.focus(); }, []);
+  useEffect(() => {
+    if (estado.corpoHtml && editor.current) editor.current.innerHTML = estado.corpoHtml;
+    if (estado.rascunho) ultimoSalvo.current = retrato(); // rascunho reaberto: só salva de novo se mudar
+    editor.current?.focus();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- rascunho: botão, a cada 1 minuto (se mudou) e ao fechar a janela sem enviar
+  const retrato = () => JSON.stringify([contaId, para, cc, cco, assunto, htmlAtual(), anexos.map((a) => [a.nome, a.tamanho]), comOriginal, anexosOriginais]);
+  const temConteudo = () => !!(para.trim() || cc.trim() || cco.trim() || assunto.trim() || textoAtual().trim() || anexos.length);
+  async function guardarRascunho(silencioso = false) {
+    if (terminou.current || salvandoRasc) return;
+    if (!temConteudo()) { if (!silencioso) setErro("Escreva alguma coisa antes de salvar o rascunho."); return; }
+    const foto = retrato();
+    if (foto === ultimoSalvo.current) return;
+    setSalvandoRasc(true); if (!silencioso) setErro("");
+    try {
+      const outraCaixa = rascunho && rascunho.contaId !== conta.id ? rascunho : null;
+      const r = await salvarRascunhoEmail({
+        conta: conta.id, para, cc, cco, assunto, html: htmlAtual(),
+        anexos: anexos.map(({ nome, tipo, base64 }) => ({ nome, tipo, base64 })),
+        inReplyTo: estado.base && estado.modo !== "encaminhar" ? estado.base.messageId : estado.inReplyTo,
+        referencias: estado.base && estado.modo !== "encaminhar" ? estado.base.referencias : estado.referencias,
+        info: { modo: estado.modo, origem: estado.base ? { pasta: estado.origemPasta, uid: estado.base.uid } : null, comOriginal, anexosOriginais },
+        substituir: rascunho && !outraCaixa ? rascunho.uid : undefined,
+      });
+      if (outraCaixa) apagarRascunhoEmail(outraCaixa.contaId, outraCaixa.uid).catch(() => {});
+      ultimoSalvo.current = foto;
+      setRascunho({ contaId: conta.id, uid: r.uid });
+      setSalvoEm(new Date());
+    } catch (e) { if (!silencioso) setErro(e.message); } finally { setSalvandoRasc(false); }
+  }
+  const atual = useRef(guardarRascunho);
+  atual.current = guardarRascunho;
+  useEffect(() => {
+    const t = setInterval(() => atual.current(true), 60_000);
+    return () => { clearInterval(t); atual.current(true); }; // fechou sem enviar: guarda o que tiver
+  }, []);
+  async function descartar() {
+    if (rascunho && window.confirm("Apagar também o rascunho salvo?")) {
+      terminou.current = true;
+      apagarRascunhoEmail(rascunho.contaId, rascunho.uid).catch(() => {});
+    } else if (!rascunho) {
+      terminou.current = true;
+    }
+    aoFechar();
+  }
 
   const formatar = (cmd, valor) => { editor.current?.focus(); document.execCommand(cmd, false, valor); };
   async function adicionar(files) {
@@ -1066,11 +1153,14 @@ function FormEscrever({ estado, contas, assinaturaDe, aoFechar, aoEnviado }) {
       await enviarEmail({
         conta: conta.id, para, cc: verCopias ? cc : "", cco: verCopias ? cco : "", assunto: assunto.trim(), html,
         anexos: anexos.map(({ nome, tipo, base64 }) => ({ nome, tipo, base64 })),
-        inReplyTo: estado.base && estado.modo !== "encaminhar" ? estado.base.messageId : undefined,
-        referencias: estado.base && estado.modo !== "encaminhar" ? estado.base.referencias : undefined,
+        inReplyTo: estado.base && estado.modo !== "encaminhar" ? estado.base.messageId : estado.inReplyTo,
+        referencias: estado.base && estado.modo !== "encaminhar" ? estado.base.referencias : estado.referencias,
         origem: estado.base ? { pasta: estado.origemPasta, uid: estado.base.uid, modo: estado.modo === "encaminhar" ? "encaminhar" : "responder" } : undefined,
         anexosOriginais: estado.modo === "encaminhar" && anexosOriginais,
+        rascunho: rascunho && rascunho.contaId === conta.id ? rascunho.uid : undefined,
       });
+      terminou.current = true;
+      if (rascunho && rascunho.contaId !== conta.id) apagarRascunhoEmail(rascunho.contaId, rascunho.uid).catch(() => {});
       aoEnviado();
     } catch (e) { setErro(e.message); } finally { setEnviando(false); }
   }
@@ -1108,6 +1198,7 @@ function FormEscrever({ estado, contas, assinaturaDe, aoFechar, aoEnviado }) {
       </div>
       <div ref={editor} contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label="Texto da mensagem"
         className="min-h-[180px] rounded-lg px-2 py-3 text-[14px] leading-relaxed text-slate-800 outline-none [&_a]:text-brand-700 [&_a]:underline [&_ul]:list-disc [&_ul]:pl-6"
+        onInput={() => { htmlRef.current = editor.current?.innerHTML || ""; }}
         onPaste={(e) => { if (e.clipboardData.files?.length) { e.preventDefault(); adicionar([...e.clipboardData.files]); } }} />
       {assinatura ? (
         <div className="border-t border-dashed border-slate-200 pt-2">
@@ -1135,7 +1226,13 @@ function FormEscrever({ estado, contas, assinaturaDe, aoFechar, aoEnviado }) {
       )}
       {erro && <p className="mt-2 rounded-lg bg-bad-50 px-3 py-2 text-sm text-bad-700" role="alert">{erro}</p>}
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
-        <button type="button" className="btn-ghost text-sm" onClick={aoFechar} disabled={enviando}>Descartar</button>
+        <button type="button" className="btn-ghost text-sm" onClick={descartar} disabled={enviando}>Descartar</button>
+        <span className="ml-auto hidden text-xs text-slate-400 sm:inline" aria-live="polite">
+          {salvandoRasc ? "Salvando rascunho…" : salvoEm ? `Rascunho salvo às ${salvoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}
+        </span>
+        <button type="button" className="btn-outline px-3 text-sm" onClick={() => guardarRascunho(false)} disabled={enviando || salvandoRasc} title="Guarda na pasta Rascunhos (também salva sozinho a cada minuto)">
+          {salvandoRasc ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />} <span className="hidden sm:inline">Salvar rascunho</span>
+        </button>
         <button type="button" className="btn-primary px-5" onClick={enviar} disabled={enviando}>
           {enviando ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />} {enviando ? "Enviando…" : "Enviar"}
         </button>
