@@ -88,7 +88,7 @@ export function Propostas(){
         const rollbackErrors:string[]=[]
         await supabase.from('proposta_laboratorios').delete().eq('proposta_id',proposalId)
         await supabase.from('proposta_grupos').delete().eq('proposta_id',proposalId)
-        if(createdNow){const rr=await supabase.from('propostas').delete().eq('id',proposalId);if(rr.error)rollbackErrors.push(rr.error.message)}
+        if(createdNow){const rr=await supabase.from('propostas').update({deleted_at:new Date().toISOString()}).eq('id',proposalId);if(rr.error)rollbackErrors.push(rr.error.message)}
         else{
           if(previousLabs.length){const rr=await supabase.from('proposta_laboratorios').insert(previousLabs.map(laboratorio_id=>({proposta_id:proposalId,laboratorio_id})));if(rr.error)rollbackErrors.push(rr.error.message)}
           if(previousScopes.length){const rr=await supabase.from('proposta_grupos').insert(previousScopes.map(grupo_id=>({proposta_id:proposalId,grupo_id})));if(rr.error)rollbackErrors.push(rr.error.message)}

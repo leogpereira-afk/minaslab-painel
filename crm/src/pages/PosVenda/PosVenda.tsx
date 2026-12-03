@@ -80,7 +80,7 @@ export function PosVenda(){
     const collectionPayload={agendamento_id:agendaId,cliente_id:selected.cliente_id,contrato_id:selected.contrato_id,recorrencia_id:selected.id,coletor_id:responsibleId,realizada_pelo_cliente:schedule.realizada_pelo_cliente,ocorrida_em:start.toISOString(),status:'AGENDADA',observacoes:schedule.descricao.trim()||null,endereco_evento:addressText||null,source_system:'CRM'}
     const{data:existingCollection,error:collectionLookupError}=await supabase.from('coletas').select('id').eq('agendamento_id',agendaId).is('deleted_at',null).limit(1).maybeSingle()
     if(collectionLookupError){
-      if(agendaCreated)await supabase.from('agendamentos').delete().eq('id',agendaId)
+      if(agendaCreated)await supabase.from('agendamentos').update({deleted_at:new Date().toISOString()}).eq('id',agendaId)
       setSaving(false)
       setError(`Não foi possível verificar a coleta vinculada. ${collectionLookupError.message}`)
       return
@@ -93,7 +93,7 @@ export function PosVenda(){
     }else{
       const{data:newCollection,error:collectionCreateError}=await supabase.from('coletas').insert(collectionPayload).select('id').single()
       if(collectionCreateError||!newCollection){
-        if(agendaCreated)await supabase.from('agendamentos').delete().eq('id',agendaId)
+        if(agendaCreated)await supabase.from('agendamentos').update({deleted_at:new Date().toISOString()}).eq('id',agendaId)
         setSaving(false)
         setError(`Não foi possível criar a Coleta; o novo compromisso foi revertido. ${collectionCreateError?.message||''}`)
         return
@@ -104,8 +104,8 @@ export function PosVenda(){
     const{error:linkError}=await supabase.from('recorrencias_clientes').update({status:'AGENDADO',agendamento_id:agendaId,responsavel_id:responsibleId,updated_at:new Date().toISOString(),updated_by:profile?.id??null}).eq('id',selected.id)
     if(linkError){
       if(agendaCreated){
-        if(collectionCreated)await supabase.from('coletas').delete().eq('id',collectionId)
-        await supabase.from('agendamentos').delete().eq('id',agendaId)
+        if(collectionCreated)await supabase.from('coletas').update({deleted_at:new Date().toISOString()}).eq('id',collectionId)
+        await supabase.from('agendamentos').update({deleted_at:new Date().toISOString()}).eq('id',agendaId)
       }
       setSaving(false)
       setError(agendaCreated?`O agendamento e a coleta foram revertidos porque não foi possível vinculá-los à recorrência. ${linkError.message}`:`Agenda e Coleta foram atualizadas, mas a recorrência não pôde ser confirmada. ${linkError.message}`)
