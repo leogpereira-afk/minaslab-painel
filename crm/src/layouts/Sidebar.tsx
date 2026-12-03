@@ -1,26 +1,13 @@
 import { useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { PackageCheck, BarChart3, BrainCircuit, CalendarDays, ChevronDown, ClipboardList, Columns3, FileText, FlaskConical, Gavel, Handshake, History, Import, LayoutDashboard, Layers3, LogOut, Mail, MapPinned, Menu, Repeat2, Settings, ShieldCheck, Smile, Users, X, ListTodo, Truck } from 'lucide-react'
+import { ChevronDown, LayoutDashboard, LogOut, Menu, Settings, Users, X } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
-import type { PermissionCode } from '../contexts/AuthContext'
+import { dashboard, groups, type MenuItem } from '../config/menu'
 import { UserAvatar } from '../components/users/UserAvatar'
-
-type MenuItem = readonly [string, string, typeof LayoutDashboard, PermissionCode[]]
-type MenuGroup = readonly [string, MenuItem[]]
-const dashboard: MenuItem = ['Dashboard','/dashboard',LayoutDashboard,['crm.read','operational.read']]
-const groups: MenuGroup[] = [
- ['Comercial',[[ 'Atendimentos','/atendimentos',ClipboardList,['crm.read']],[ 'E-mail','/email',Mail,['crm.read']],[ 'Oportunidades','/oportunidades',Handshake,['crm.read']],[ 'Pipeline','/pipeline',Columns3,['crm.read']],[ 'Propostas','/propostas',FileText,['crm.read']],[ 'Clientes','/clientes',Users,['crm.read']]]],
- ['Operação',[[ 'Contratos','/contratos',FileText,['operational.read']],[ 'Ordens de Serviço','/ordens-servico',FlaskConical,['operational.read']],[ 'Coletas','/coletas',MapPinned,['crm.read']],[ 'Agenda','/agenda',CalendarDays,['crm.read']]]],
- ['Pós-venda',[[ 'Visão Geral','/pos-venda/visao-geral',BarChart3,['crm.read','operational.read']],[ 'Clientes Recorrentes','/pos-venda/clientes-recorrentes',Repeat2,['crm.read','operational.read']],[ 'Calendário','/pos-venda/calendario',CalendarDays,['crm.read']],[ 'Acompanhamentos','/pos-venda/acompanhamentos',ListTodo,['crm.read','operational.read']],[ 'Pesquisa de satisfação','/pos-venda/satisfacao',ClipboardList,['crm.read','operational.read']],[ 'Satisfação (NPS)','/pos-venda/nps',Smile,['crm.read']],[ 'Histórico','/pos-venda/historico',History,['crm.read','operational.read']]]],
- ['Gestão',[[ 'Licitações','/licitacoes',Gavel,['crm.read']],[ 'Acompanhamento de Provedores','/provedores',Truck,['crm.read','operational.read']],[ 'Controle de Kits','/kits',PackageCheck,['crm.read','operational.read']],[ 'Tarefas','/tarefas',ListTodo,['crm.read']],[ 'Inteligência','/inteligencia',BrainCircuit,['crm.read']]]],
- ['Análises',[[ 'Amostras e Parâmetros','/amostras-parametros',FlaskConical,['operational.read']],[ 'Relatórios','/relatorios',BarChart3,['crm.read','operational.read']]]],
- ['Cadastros',[[ 'Catálogo','/catalogo',Layers3,['crm.read','operational.read']],[ 'Importações','/importacoes',Import,['imports.manage']]]],
- ['Administração',[[ 'Acessos e Configurações','/configuracoes',Settings,['admin.manage']],[ 'Auditoria','/auditoria',ShieldCheck,['audit.read']]]],
-]
 
 export function Sidebar({open,onClose}:{open:boolean;onClose:()=>void}){
  const {profile,hasPermission,signOut}=useAuth();const location=useLocation();const[signingOut,setSigningOut]=useState(false);const[openGroup,setOpenGroup]=useState<string|null>(null);const[profileOpen,setProfileOpen]=useState(false)
- const canSee=(item:MenuItem)=>item[3].some(code=>hasPermission(code));const visibleGroups=groups.map(([label,items])=>[label,items.filter(canSee)] as const).filter(([,items])=>items.length)
+ const hidden=new Set(profile?.telas_ocultas??[]);const canSee=(item:MenuItem)=>!hidden.has(item[1])&&item[3].some(code=>hasPermission(code));const visibleGroups=groups.map(([label,items])=>[label,items.filter(canSee)] as const).filter(([,items])=>items.length)
  useEffect(()=>{setOpenGroup(null);setProfileOpen(false)},[location.pathname])
  async function handleSignOut(){if(signingOut)return;setSigningOut(true);try{await signOut()}catch(error){console.error('Falha ao encerrar sessão:',error);setSigningOut(false)}}
  return <header className="sticky top-0 z-50 border-b border-slate-200 bg-white shadow-sm">

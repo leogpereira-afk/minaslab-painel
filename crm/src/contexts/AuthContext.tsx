@@ -8,6 +8,8 @@ export type AuthProfile = {
   nome: string | null
   ativo: boolean
   avatar_url: string | null
+  /** Telas escondidas do menu para esta pessoa (ex.: '/licitacoes'). */
+  telas_ocultas: string[]
 }
 
 export type PermissionCode =
@@ -147,7 +149,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data, error } = await supabase
       .from('profiles')
-      .select('id,nome,ativo,avatar_url')
+      .select('id,nome,ativo,avatar_url,telas_ocultas')
       .eq('id', session.user.id)
       .maybeSingle()
 
@@ -166,7 +168,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return
     }
 
-    setProfile({ id: data.id, nome: data.nome, ativo: data.ativo, avatar_url: data.avatar_url })
+    setProfile({ id: data.id, nome: data.nome, ativo: data.ativo, avatar_url: data.avatar_url, telas_ocultas: Array.isArray(data.telas_ocultas) ? data.telas_ocultas : [] })
     setProfileLoading(false)
   }
 
