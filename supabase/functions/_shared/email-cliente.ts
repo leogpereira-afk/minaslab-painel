@@ -243,7 +243,7 @@ export async function selecionar(imap: Imap, pasta: string, soLeitura = false) {
   return r;
 }
 
-type Filtro = { busca?: string; naoLidas?: boolean; comAnexo?: boolean; estrela?: boolean };
+type Filtro = { busca?: string; naoLidas?: boolean; comAnexo?: boolean; estrela?: boolean; noTexto?: boolean };
 async function buscarUids(imap: Imap, provedor: string, f: Filtro) {
   const partes: (string | Uint8Array)[] = ["UID SEARCH"];
   const busca = String(f.busca || "").trim().slice(0, 200);
@@ -255,11 +255,19 @@ async function buscarUids(imap: Imap, provedor: string, f: Filtro) {
     if (provedor === "gmail") partes.push(' X-GM-RAW "has:attachment"');
     else partes.push(' HEADER Content-Type "multipart/mixed"');
   }
+  // Por padrão procura em quem enviou/recebeu (nome ou e-mail) e no assunto. O texto do e-mail
+  // só com "no texto também": o IMAP procura pedaço de palavra, e "APR" no corpo casa com
+  // "aprovação", "apresentação"… e traz quase tudo.
   if (busca) {
-    if (provedor === "gmail") { partes.push(" X-GM-RAW ", ...(utf8 ? ["", enc.encode(busca)] : [aspas(busca)])); }
-    else {
+    if (provedor === "gmail") {
+      const q = busca.replace(/["{}()]/g, " ").trim();
+      const raw = f.noTexto ? q : `{from:"${q}" to:"${q}" cc:"${q}" subject:"${q}"}`;
+      partes.push(" X-GM-RAW ", ...(utf8 ? ["", enc.encode(raw)] : [aspas(raw)]));
+    } else {
       const v = () => (utf8 ? ["", enc.encode(busca)] as (string | Uint8Array)[] : [aspas(busca)]);
-      partes.push(" OR OR OR FROM ", ...v(), " TO ", ...v(), " SUBJECT ", ...v(), " BODY ", ...v());
+      const campos = ["FROM", "TO", "CC", "SUBJECT", ...(f.noTexto ? ["BODY"] : [])];
+      partes.push(" " + "OR ".repeat(campos.length - 1).trim());
+      for (const c of campos) partes.push(` ${c} `, ...v());
     }
   }
   if (partes.length === 1 || (partes.length === 2 && utf8)) partes.push(" ALL");

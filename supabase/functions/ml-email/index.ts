@@ -227,7 +227,7 @@ Deno.serve(async (req) => {
       const c = await pegarConta(body.conta);
       const f = body.filtro ?? {};
       const r = await comImap(await credencial(c), (imap) => listarMensagens(imap, c.provedor, pasta(), inteiro(body.pagina) || 1, {
-        busca: txt(f.busca, 200), naoLidas: f.naoLidas === true, comAnexo: f.comAnexo === true, estrela: f.estrela === true,
+        busca: txt(f.busca, 200), naoLidas: f.naoLidas === true, comAnexo: f.comAnexo === true, estrela: f.estrela === true, noTexto: f.noTexto === true,
       }));
       return json({ ok: true, ...r });
     }
@@ -271,7 +271,7 @@ Deno.serve(async (req) => {
     if (acao === "marcarPasta") {
       const c = await pegarConta(body.conta);
       const f = body.filtro ?? {};
-      const filtro = { busca: txt(f.busca, 200), naoLidas: f.naoLidas === true, comAnexo: f.comAnexo === true, estrela: f.estrela === true };
+      const filtro = { busca: txt(f.busca, 200), naoLidas: f.naoLidas === true, comAnexo: f.comAnexo === true, estrela: f.estrela === true, noTexto: f.noTexto === true };
       const total = await comImap(await credencial(c), (imap) => marcarPastaInteira(imap, c.provedor, pasta(), filtro, body.lida !== false));
       return json({ ok: true, total });
     }

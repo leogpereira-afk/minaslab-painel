@@ -82,6 +82,13 @@ export default function Email() {
   const [erroLista, setErroLista] = useState("");
   const [sel, setSel] = useState(null);
   const [aberta, setAberta] = useState(null);
+  // Pesquisa enquanto digita (meio segundo depois de parar), sem precisar de Enter.
+  useEffect(() => {
+    const t = buscaDigitada.trim();
+    if (t === filtro.busca) return undefined;
+    const id = setTimeout(() => { setPagina(1); setSel(null); setAberta(null); setFiltro((f) => ({ ...f, busca: t })); }, t ? 500 : 0);
+    return () => clearTimeout(id);
+  }, [buscaDigitada, filtro.busca]);
   const [carregandoMsg, setCarregandoMsg] = useState(false);
   const [marcados, setMarcados] = useState(() => new Set());
   // Gmail: com a página toda marcada, dá para estender a seleção à pasta inteira (só lida/não lida).
@@ -368,9 +375,15 @@ export default function Email() {
         <form className="order-3 flex w-full min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 sm:order-none sm:w-auto sm:max-w-xl"
           onSubmit={(e) => { e.preventDefault(); setPagina(1); setSel(null); setAberta(null); setFiltro((f) => ({ ...f, busca: buscaDigitada.trim() })); }}>
           <Search size={16} className="shrink-0 text-slate-400" aria-hidden="true" />
-          <input className="h-9 w-full min-w-0 bg-transparent text-sm outline-none" placeholder="Pesquisar e-mails, remetentes, assunto…" aria-label="Pesquisar e-mails"
+          <input className="h-9 w-full min-w-0 bg-transparent text-sm outline-none" placeholder="Pesquisar por nome, e-mail ou assunto…" aria-label="Pesquisar e-mails"
             value={buscaDigitada} onChange={(e) => setBuscaDigitada(e.target.value)} />
-          {filtro.busca && <button type="button" className="text-slate-400 hover:text-slate-600" aria-label="Limpar pesquisa" onClick={() => { setBuscaDigitada(""); setPagina(1); setFiltro((f) => ({ ...f, busca: "" })); }}><X size={16} /></button>}
+          {buscaDigitada && (
+            <label className="flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap text-[11px] text-slate-500" title="Procurar também dentro do texto dos e-mails (traz bem mais resultados)">
+              <input type="checkbox" className="accent-brand-600" checked={!!filtro.noTexto} onChange={(e) => { setPagina(1); setFiltro((f) => ({ ...f, noTexto: e.target.checked })); }} />
+              no texto também
+            </label>
+          )}
+          {buscaDigitada && <button type="button" className="text-slate-400 hover:text-slate-600" aria-label="Limpar pesquisa" onClick={() => { setBuscaDigitada(""); setPagina(1); setFiltro((f) => ({ ...f, busca: "" })); }}><X size={16} /></button>}
         </form>
         <div className="ml-auto flex items-center gap-2">
           <div className="hidden items-center rounded-lg border border-slate-200 p-0.5 md:flex" role="group" aria-label="Layout">
