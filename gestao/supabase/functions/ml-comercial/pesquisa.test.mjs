@@ -65,3 +65,13 @@ test("votação com login liga a conta pelo nome, mesmo em outra ordem", () => {
   assert.equal(votanteDaConta("ANA SOUZA", vs), null);
   assert.equal(votanteDaConta("PEDRO", vs), null);
 });
+
+test("conta liga ao votante mesmo com grafia diferente (Souza/Sousa) ou nome do meio diferente", async () => {
+  const { votanteDaConta } = await import("./pesquisa.mjs");
+  const lista = [{ id: "a", nome: "ANDERSON DE SOUSA ALMEIDA" }, { id: "b", nome: "JOSE ROBERTO ALVES DOS SANTOS" }, { id: "c", nome: "MARIA CLARA LIMA" }, { id: "d", nome: "MARIA JOSE LIMA" }];
+  assert.equal(votanteDaConta("Anderson de Souza Almeida", lista)?.id, "a");
+  assert.equal(votanteDaConta("Jose Roberto dos Santos Alves", lista)?.id, "b");
+  assert.equal(votanteDaConta("Anderson Almeida", lista)?.id, "a");
+  assert.equal(votanteDaConta("Maria Lima", lista), null); // duas Marias Lima: não liga
+  assert.equal(votanteDaConta("Pedro Souza", lista), null);
+});

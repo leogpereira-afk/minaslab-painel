@@ -141,11 +141,24 @@ export const codigoValido = (c) => /^[A-HJKMNP-Z2-9]{8}$/.test(c);
 const LIGA = new Set(["da", "de", "do", "das", "dos", "e"]);
 const normal = (v) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z\s]/g, " ").replace(/\s+/g, " ").trim();
 const chave = (v) => normal(v).split(" ").filter((w) => w && !LIGA.has(w)).sort().join(" ");
+// Grafia: Souza/Sousa, Luiz/Luis, Thaynara/Thainara, Matheus/Mateus, letras dobradas.
+const som = (w) => w.replace(/ph/g, "f").replace(/th/g, "t").replace(/y/g, "i").replace(/z/g, "s").replace(/w/g, "v").replace(/(.)\1+/g, "$1");
+const chaveSom = (v) => chave(v).split(" ").map(som).join(" ");
+const pontas = (v) => { const w = normal(v).split(" ").filter((x) => x && !LIGA.has(x)).map(som); return w.length > 1 ? `${w[0]} ${w.at(-1)}` : ""; };
 export function votanteDaConta(nomeConta, votantes) {
   const alvo = normal(nomeConta);
   if (!alvo) return null;
   const unicos = [...new Map((votantes || []).map((p) => [p.id, p])).values()];
-  let achados = unicos.filter((p) => normal(p.nome) === alvo);
-  if (!achados.length) achados = unicos.filter((p) => chave(p.nome) === chave(nomeConta));
-  return achados.length === 1 ? achados[0] : null;
+  const passos = [
+    (p) => normal(p.nome) === alvo, // mesmo nome
+    (p) => chave(p.nome) === chave(nomeConta), // mesmas palavras, outra ordem
+    (p) => chaveSom(p.nome) === chaveSom(nomeConta), // grafia diferente (Souza/Sousa)
+    (p) => pontas(nomeConta) !== "" && pontas(p.nome) === pontas(nomeConta), // primeiro e último nome
+  ];
+  for (const ok of passos) {
+    const achados = unicos.filter(ok);
+    if (achados.length === 1) return achados[0];
+    if (achados.length > 1) return null; // na dúvida, não liga
+  }
+  return null;
 }
