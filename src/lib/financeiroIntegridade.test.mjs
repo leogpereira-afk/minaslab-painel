@@ -33,3 +33,29 @@ for(const total of [0,500,1000,1323,2450,6810]) test(`consulta completa com ${to
 test('falha na segunda página não entrega total parcial',async()=>{
  await assert.rejects(lerTodasPaginas(async(a)=>a?{error:{message:'Sem conexão'}}:{data:Array(500).fill({})}),/Sem conexão/);
 });
+
+test('lerTodasPaginas em paralelo: ordem mantida, para na página incompleta e não pula registros', async () => {
+  const { lerTodasPaginas: ler } = await import('../../supabase/functions/_shared/financeiro-paginacao.mjs');
+  const dados = Array.from({ length: 2345 }, (_, i) => ({ id: i }));
+  const r = await ler(async (a, b) => ({ data: dados.slice(a, b + 1) }));
+  assert.equal(r.length, 2345);
+  assert.deepEqual(r.map((x) => x.id), dados.map((x) => x.id));
+  const exato = Array.from({ length: 2000 }, (_, i) => ({ id: i }));
+  assert.equal((await ler(async (a, b) => ({ data: exato.slice(a, b + 1) }))).length, 2000);
+});
+
+test('omieLeve: só os campos que as telas usam', async () => {
+  const { omieLeve, listaLeve } = await import('../../supabase/functions/_shared/financeiro-omie-leve.mjs');
+  assert.deepEqual(omieLeve({ cOrigem: 'MANR', cObservacoes: 'x', nValorTitulo: 10, info: { a: 1 }, cDesCliente: '' }), { cOrigem: 'MANR', cObservacoes: 'x' });
+  assert.equal(omieLeve(null), null);
+  assert.deepEqual(listaLeve([{ id: 1, dados_omie: { data_emissao: '01/12/2026', grande: 'y' } }, { id: 2 }]), [{ id: 1, dados_omie: { data_emissao: '01/12/2026' } }, { id: 2 }]);
+});
+
+test('lerTodasPaginas em paralelo com construtor reaproveitado (como o supabase-js): cada página com seu intervalo', async () => {
+  const { lerTodasPaginas: ler } = await import('../../supabase/functions/_shared/financeiro-paginacao.mjs');
+  const dados = Array.from({ length: 1700 }, (_, i) => ({ id: i }));
+  const q = { de: 0, ate: 0, range(a, b) { this.de = a; this.ate = b; return this; },
+    then(ok) { const { de, ate } = this; return new Promise((r) => setTimeout(() => r({ data: dados.slice(de, ate + 1) }), 5)).then(ok); } };
+  const r = await ler((a, b) => q.range(a, b));
+  assert.deepEqual(r.map((x) => x.id), dados.map((x) => x.id));
+});
