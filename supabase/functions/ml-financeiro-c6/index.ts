@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { acessoFinanceiro } from "../_shared/acesso-financeiro.ts";
+import { indices, localizar, docNormal } from "../_shared/c6-casamento.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SB_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -94,16 +95,7 @@ async function carregarExistentes(empresaId:string){
     .eq("empresa_id",empresaId).eq("apagado",false).limit(5000);
   if(error)throw error; return data??[];
 }
-function indices(existentes:any[]){
-  const porBarra=new Map<string,any>(); const porNfDoc=new Map<string,any[]>();
-  for(const x of existentes){const b=soDigitos(x.c6_codigo_barras);if(b)porBarra.set(b,x);const nf=texto(x.numero_nf);const d=soDigitos(x.cnpj_cpf);if(nf&&d){const k=`${nf}|${d}`;porNfDoc.set(k,[...(porNfDoc.get(k)||[]),x]);}}
-  return {porBarra,porNfDoc};
-}
-function localizar(item:any, idx:any){
-  if(item.codigo_barras&&idx.porBarra.has(item.codigo_barras))return {item:idx.porBarra.get(item.codigo_barras),tipo:"CODIGO_BARRAS"};
-  if(item.numero_nf&&item.cnpj_cpf){const arr=idx.porNfDoc.get(`${item.numero_nf}|${item.cnpj_cpf}`)||[];if(arr.length===1)return {item:arr[0],tipo:"NF_CNPJ"};if(arr.length>1)return {conflito:true,motivo:"Mais de um recebimento encontrado para a mesma NF + CPF/CNPJ."};}
-  return {item:null,tipo:"NOVO"};
-}
+// Casamento boleto × recebimento: ver _shared/c6-casamento.mjs (09/12/2026).
 
 Deno.serve(async(req)=>{
   if(req.method==="OPTIONS")return new Response("ok",{headers:CORS});
@@ -158,8 +150,8 @@ Deno.serve(async(req)=>{
           atualizados++;
         } else {
           const finStatus=statusFinanceiro(x.data_vencimento,x.status_c6);const pendente=finStatus==="CANCELADO"?0:x.valor_emissao;
-          const novo:any={empresa_id:empresaId,cliente:x.cliente,cnpj_cpf:x.cnpj_cpf||null,descricao:`Boleto C6 · NF ${x.numero_nf}`,valor_previsto:x.valor_emissao,valor_recebido:0,valor_pendente:pendente,data_vencimento:x.data_vencimento,data_pagamento:null,status:finStatus,numero_nf:x.numero_nf,forma_pagamento:"BOLETO C6",origem:"MANUAL",importacao_origem:"C6_BOLETOS",created_by:usuario,updated_by:usuario,...c6Base};
-          const {data,error}=await sb.from("recebimentos").insert(novo).select("*").single();if(error)throw error;inseridos++;idx.porBarra.set(x.codigo_barras,data);const k=`${x.numero_nf}|${x.cnpj_cpf}`;idx.porNfDoc.set(k,[...(idx.porNfDoc.get(k)||[]),data]);
+          const novo:any={empresa_id:empresaId,cliente:x.cliente,cnpj_cpf:docNormal(x.cnpj_cpf)||null,descricao:`Boleto C6 · NF ${x.numero_nf}`,valor_previsto:x.valor_emissao,valor_recebido:0,valor_pendente:pendente,data_vencimento:x.data_vencimento,data_pagamento:null,status:finStatus,numero_nf:x.numero_nf,forma_pagamento:"BOLETO C6",origem:"MANUAL",importacao_origem:"C6_BOLETOS",created_by:usuario,updated_by:usuario,...c6Base};
+          const {data,error}=await sb.from("recebimentos").insert(novo).select("*").single();if(error)throw error;inseridos++;idx.porBarra.set(x.codigo_barras,data);const k=`${x.numero_nf}|${docNormal(x.cnpj_cpf)}`;idx.porNfDoc.set(k,[...(idx.porNfDoc.get(k)||[]),data]);idx.porNf.set(String(x.numero_nf),[...(idx.porNf.get(String(x.numero_nf))||[]),data]);
         }
       } catch(e){ignorados++;erros.push({nf:x.numero_nf,cliente:x.cliente,erro:e instanceof Error?e.message:String(e)});}
     }
