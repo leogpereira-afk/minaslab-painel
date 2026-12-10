@@ -202,7 +202,7 @@ export const CARGOS_MINASLAB = [
     trilhas: ["os-correta", "atendimento", "crm-sem-furos"],
   },
   {
-    nome: "Operador de Coletas e Logística",
+    nome: "Auxiliar de Amostragem e Coleta",
     nivelId: "col-op", setor: "comercial",
     identificacao: { setor: "Operações", vinculo: "Gerência Administrativa / Coordenação de Operações", colabora: "Comercial, Suporte Operacional e Laboratório" },
     missao: "Executar as coletas, a logística e o apoio operacional, garantindo que as amostras sejam coletadas, preservadas, transportadas, recebidas e registradas de forma correta, segura e rastreável, em conformidade com a NBR ISO/IEC 17025.",

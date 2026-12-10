@@ -31,7 +31,9 @@ test("liga a função do sistema ao nível e aponta os próximos passos", () => 
 test("PCMSO: ASO só quando muda o grupo de risco", () => {
   assert.equal(exigenciaPCMSO("lab-an1", "lab-an2").aso, false);
   assert.equal(exigenciaPCMSO("col-tec", "lab-an1").aso, true);
-  assert.equal(exigenciaPCMSO("col-op", "com-ass").aso, false);
+  assert.equal(exigenciaPCMSO("col-op", "com-ass").aso, true); // Coleta → Administrativo
+  assert.equal(exigenciaPCMSO("col-op", "col-tec").aso, false);
+  assert.equal(nivelDaFuncao("Operador de Coletas e Logística")?.id, "col-op");
   assert.equal(exigenciaPCMSO("", "lab-an1").aso, true);
 });
 

@@ -514,14 +514,14 @@ export const CARGOS_PLANO = [
   "identificacao": {
    "setor": "Operações / Coleta",
    "vinculo": "Gerência / Coordenação de Operações",
-   "colabora": "Comercial, Laboratório e Qualidade; orienta o Operador de Coletas"
+   "colabora": "Comercial, Laboratório e Qualidade; orienta o Auxiliar de Amostragem e Coleta"
   },
   "autonomia": "Ajustar o plano de amostragem em campo quando a condição exigir, registrando o motivo.\nRecusar coleta sem condição técnica ou de segurança.\nMudança de escopo com o cliente: Comercial.",
   "requisitos": "Formação: curso técnico em Química, Meio Ambiente ou afins (concluído ou em andamento).\nCNH categoria B.\nNR-35 quando houver trabalho em altura.\nTreinamentos obrigatórios: POP-AM-001 a 006; cadeia de custódia; manuseio de itens de ensaio (ISO/IEC 17025, 7.4); segurança e EPI.",
   "kpis": "Coletas no prazo — coletas na data agendada — 95% ou mais\nCadeia de custódia — registros completos e sem pendência — 100%\nControles de campo — brancos e duplicatas previstos realizados — 100%\nAmostras perdidas — amostras perdidas ou fora de condição no mês — zero",
   "condicoes": "Trabalho externo em campo e dirigindo\nExposição a sol, chuva e ambientes de coleta, com EPI\nInteração com clientes no local",
   "revisadoEm": "2026-11-13",
-  "responsabilidades": "# Amostragem\nExecutar amostragens conforme POP-AM-001 a 006, inclusive coletas especiais e purga de baixa vazão.\nRealizar medições de campo e controles de qualidade de amostragem (brancos, duplicatas).\nPreencher a cadeia de custódia e os registros de campo no local.\n# Logística\nPlanejar rota, materiais, frascos e preservantes com antecedência.\nTransportar as amostras na temperatura e no prazo corretos e dar entrada no laboratório.\n# Equipamentos e equipe\nManter e verificar os equipamentos de campo.\nOrientar o Operador de Coletas e quem está começando.",
+  "responsabilidades": "# Amostragem\nExecutar amostragens conforme POP-AM-001 a 006, inclusive coletas especiais e purga de baixa vazão.\nRealizar medições de campo e controles de qualidade de amostragem (brancos, duplicatas).\nPreencher a cadeia de custódia e os registros de campo no local.\n# Logística\nPlanejar rota, materiais, frascos e preservantes com antecedência.\nTransportar as amostras na temperatura e no prazo corretos e dar entrada no laboratório.\n# Equipamentos e equipe\nManter e verificar os equipamentos de campo.\nOrientar o Auxiliar de Amostragem e Coleta e quem está começando.",
   "criterios": [
    {
     "id": "coletas-no-prazo",
