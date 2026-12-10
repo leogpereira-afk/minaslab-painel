@@ -46,13 +46,15 @@ export async function planejarImport(pdf: PropostaPdf): Promise<PlanoImport> {
     supabase.from('grupos').select('id,nome').is('deleted_at', null).eq('ativo', true),
   ])
 
-  const emails = new Set(((contatosRes.data ?? []) as { email: string | null }[]).map(c => (c.email ?? '').toLowerCase()).filter(Boolean))
+  const existentes = (contatosRes.data ?? []) as { email: string | null; nome: string | null }[]
+  const emails = new Set(existentes.map(c => (c.email ?? '').toLowerCase()).filter(Boolean))
+  const nomes = new Set(existentes.map(c => norm(c.nome ?? '')).filter(Boolean))
   // um contato por e-mail, juntando os papéis (solicitante, nota fiscal, resultado)
   const porEmail = new Map<string, ContatoPlano>()
   for (const c of pdf.contatos) {
     const key = c.email || norm(c.nome)
     const atual = porEmail.get(key)
-    if (atual) { if (!atual.papeis.includes(c.papel)) atual.papeis.push(c.papel) } else porEmail.set(key, { ...c, papeis: [c.papel], existente: !!c.email && emails.has(c.email) })
+    if (atual) { if (!atual.papeis.includes(c.papel)) atual.papeis.push(c.papel) } else porEmail.set(key, { ...c, papeis: [c.papel], existente: c.email ? emails.has(c.email) : nomes.has(norm(c.nome)) })
   }
 
   const proposta = ((propostaRes.data ?? []) as Proposta[])[0] ?? null
@@ -147,7 +149,9 @@ export async function gravarImport(pdf: PropostaPdf, plano: PlanoImport, userId:
   for (const c of plano.contatos) {
     if (!c.nome) continue
     const papel = c.papeis.map(p => PAPEL[p] ?? p).join(' / ')
-    const { data } = await ok(supabase.rpc('crm_link_or_create_contact', { p_cliente_id: clienteId, p_nome: c.nome, p_telefone: null, p_email: c.email || null, p_funcao_papel: papel, p_principal: c === principal }), `Contato ${c.nome}`)
+    // sem e-mail, o contato é achado pelo telefone (no caso do próprio cliente pessoa física, o telefone do cadastro)
+    const telefone = !c.email && (pdf.cliente.tipo === 'PF' || norm(c.nome) === norm(pdf.cliente.razaoSocial)) ? pdf.cliente.telefone || null : null
+    const { data } = await ok(supabase.rpc('crm_link_or_create_contact', { p_cliente_id: clienteId, p_nome: c.nome, p_telefone: telefone, p_email: c.email || null, p_funcao_papel: papel, p_principal: c === principal }), `Contato ${c.nome}`)
     if (c === principal) solicitanteId = data as string
     if (!c.existente) resumo.push(`Contato ${c.nome} (${papel}) cadastrado.`)
   }

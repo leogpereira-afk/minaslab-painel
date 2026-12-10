@@ -29,6 +29,8 @@ export const LAB_POR_INDICE: Record<number, string> = { 1: 'MinasLab', 2: 'Minas
 
 const SUP_H = 6 // texto menor que isso é índice sobrescrito
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
+// "Arivaldo Ribeiro Sousa." → sem o ponto final que o GerenciaLab põe no nome
+const semPonto = (s: string) => s.replace(/\.+$/, '').trim()
 
 export function moedaBR(s: string | undefined | null): number | null {
   if (!s) return null
@@ -66,7 +68,8 @@ function toLines(items: PdfItem[]): Line[] {
 }
 
 function parseEndereco(txt: string): EnderecoPdf | null {
-  const parts = txt.split(/\s+-\s+/).map(clean).filter(Boolean)
+  // partes vazias aparecem como " - - " (ex.: sem complemento)
+  const parts = clean(txt).split(' - ').map(p => clean(p.replace(/^-\s*/, '').replace(/\s*-$/, ''))).filter(Boolean)
   if (parts.length < 2) return null
   let cep = ''
   if (/^\d{5}-?\d{3}$/.test(parts[parts.length - 1])) cep = parts.pop()!.replace(/\D/g, '')
@@ -102,8 +105,9 @@ export function parsePropostaGerenciaLab(items: PdfItem[]): PropostaPdf {
   if (!numero) avisos.push('Não encontrei o número da proposta no PDF.')
 
   // 1. Cliente
-  const rs = find(/Raz[ãa]o Social:\s*(.*?)\s*-\s*(CNPJ|CPF):\s*([\d./-]*)\s*-?\s*(?:Telefone:\s*(.*))?$/i)
-  const razaoSocial = clean(rs?.[1] ?? find(/Raz[ãa]o Social:\s*(.*)$/i)?.[1] ?? '')
+  // Pessoa jurídica vem como "Razão Social: ... - CNPJ:"; pessoa física como "Responsável: ... - CPF:"
+  const rs = find(/(?:Raz[ãa]o Social|Respons[áa]vel|Nome):\s*(.*?)\s*-\s*(CNPJ|CPF):\s*([\d./-]*)\s*-?\s*(?:Telefone:\s*(.*))?$/i)
+  const razaoSocial = semPonto(clean(rs?.[1] ?? find(/Raz[ãa]o Social:\s*(.*)$/i)?.[1] ?? ''))
   const documento = clean(rs?.[3] ?? '')
   const tipo = rs ? (rs[2].toUpperCase() === 'CPF' ? 'PF' : 'PJ') : null
   const telefone = clean(rs?.[4] ?? '')
@@ -119,7 +123,7 @@ export function parsePropostaGerenciaLab(items: PdfItem[]): PropostaPdf {
     if (p) { papel = p[1].replace(/^\w/, c => c.toUpperCase()); continue }
     if (/^Unidade:/i.test(t) || /^2\.\s/.test(t)) papel = ''
     const r = papel && t.match(/^Respons[áa]vel:\s*(.*?)\s*E-mail:\s*(.*?)\s*\/?\s*$/i)
-    if (r) contatos.push({ papel, nome: clean(r[1]), email: clean(r[2]).replace(/\s*\/\s*$/, '').toLowerCase() })
+    if (r) contatos.push({ papel, nome: semPonto(clean(r[1])), email: clean(r[2]).replace(/\s*\/\s*$/, '').replace(/^\/$/, '').toLowerCase() })
   }
 
   // 2. Negociação
