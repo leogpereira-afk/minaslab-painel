@@ -112,8 +112,8 @@ export const NIVEIS = [
   N("col-op", {
     cbo: "",
     salario: { min: 1700, max: 1950 },
-    cargo: "Operador de Coletas e Logística", funcao: "Operador de Coletas e Logística", pcmso: "Aux. Administrativo Logística", grupo: "administrativo", tempoMinimo: 12,
-    alerta: "Se a pessoa faz coletas em campo, confira com a clínica se o enquadramento no PCMSO não deveria ser Técnico de Amostragem e Coleta (grupo Coleta, com exames).",
+    cargo: "Auxiliar de Amostragem e Coleta", funcao: "Auxiliar de Amostragem e Coleta", antigos: ["Operador de Coletas e Logística"], pcmso: "Aux. Administrativo Logística", grupo: "coleta", tempoMinimo: 12,
+    alerta: "No PCMSO 2026 esta função ainda aparece como Aux. Administrativo Logística (grupo Administrativo, sem exames de coleta). Peça à clínica para incluir o Auxiliar de Amostragem e Coleta no setor Coleta.",
     escopo: "Executa as coletas agendadas e a logística das amostras: rota, materiais, preservação, transporte e cadeia de custódia.",
     requisitos: ["Ensino médio completo", "CNH categoria B", "POPs de amostragem e de cadeia de custódia"],
     treinamentos: ["integracao", "qualidade-5s", "os-correta", "am-amostragem"],
@@ -284,7 +284,7 @@ export function criterioCultura(conf, hoje) {
 
 // CBO sugerido de cada cargo (Classificação Brasileira de Ocupações, usada no
 // eSocial). Vazio = definir com a contabilidade (estágio não exige CBO; Gerente
-// da Qualidade e Operador de Coletas dependem do conteúdo real do trabalho).
+// da Qualidade e Auxiliar de Amostragem e Coleta dependem do conteúdo real do trabalho).
 // O enquadramento final é da contabilidade: vale o que a pessoa faz, não o nome.
 export const cboDoCargo = (cargo) => NIVEIS.find((n) => n.cargo === cargo)?.cbo || "";
 

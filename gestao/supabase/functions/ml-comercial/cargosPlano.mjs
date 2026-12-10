@@ -11,7 +11,7 @@ export const CARGO_POR_NIVEL = {
   "qual-est": "Estagiário da Qualidade",
   "qual-an": "Analista da Qualidade",
   "qual-sup": "Supervisor da Qualidade",
-  "col-op": "Operador de Coletas e Logística",
+  "col-op": "Auxiliar de Amostragem e Coleta",
   "col-tec": "Técnico de Amostragem e Coleta",
   "com-est": "Estagiário de Suporte Operacional",
   "com-ass": "Auxiliar Administrativo Comercial I",
