@@ -18,7 +18,8 @@ export const conversaAbrirDireta = (com) => msg("abrir_direta", { com });
 export const conversaCriarGrupo = (nome, membros) => msg("criar_grupo", { nome, membros });
 export const conversaObter = (id, extra = {}) => msg("obter", { id, ...extra });
 // respondeA: id da mensagem citada ("responder" uma mensagem específica), ou vazio.
-export const conversaEnviar = (id, texto, respondeA = null) => msg("enviar", { id, texto, responde_a: respondeA });
+// extras: { comunicado: true } (pede "Ciente" de cada um) ou { tarefa_id } (cartão da tarefa).
+export const conversaEnviar = (id, texto, respondeA = null, extras = {}) => msg("enviar", { id, texto, responde_a: respondeA, ...extras });
 export const conversaMembros = (id, adicionar = [], remover = []) => msg("membros", { id, adicionar, remover });
 export const conversaSair = (id) => msg("sair", { id });
 export const conversaRenomear = (id, nome) => msg("renomear", { id, nome });
@@ -35,3 +36,14 @@ export const conversaArquivoUrl = (id, mensagemId, baixar = false) => msg("arqui
 export const conversaEnviarAudio = (id, nome, base64, duracao, respondeA = null) => msg("enviar_arquivo", { id, nome, base64, duracao, responde_a: respondeA });
 export const conversaEditarMensagem = (id, mensagemId, texto) => msg("editar_mensagem", { id, mensagem_id: mensagemId, texto });
 export const conversaReagir = (id, mensagemId, emoji) => msg("reagir", { id, mensagem_id: mensagemId, emoji });
+
+// ---- melhorias (dez/2026)
+export const conversaFixar = (id, fixada) => msg("fixar_conversa", { id, fixada });
+export const conversaFixarMensagem = (id, mensagemId) => msg("fixar_mensagem", { id, mensagem_id: mensagemId || null });
+export const conversaCiente = (id, mensagemId) => msg("ciente", { id, mensagem_id: mensagemId });
+export const conversaEncaminhar = (id, mensagemId, para) => msg("encaminhar", { id, mensagem_id: mensagemId, para });
+export const conversaFavoritar = (id, mensagemId) => msg("favoritar", { id, mensagem_id: mensagemId });
+export const conversaLembrete = (id, mensagemId, quando) => msg("lembrete", quando ? { id, mensagem_id: mensagemId, quando } : { id, mensagem_id: mensagemId, cancelar: true });
+export const conversaDigitando = (id, parou = false) => msg("digitando", { id, parou });
+export const mensagensBuscar = (q) => msg("buscar", { q });
+export const mensagensFavoritas = () => msg("favoritas");

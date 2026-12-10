@@ -4,7 +4,7 @@
 // Privacidade: só os membros leem uma conversa. Nem a direção lê conversa dos outros.
 // "Lida" é por posição: cada membro guarda a `seq` da última mensagem que já viu (lido_ate).
 //
-// Ações: reagir, enviar_arquivo, arquivo_url, foto_grupo, descricao, usuarios, conversas, contar, abrir_direta, criar_grupo, obter, enviar, membros, sair, renomear, silenciar, apagar_mensagem, editar_mensagem.
+// Ações: buscar, favoritas, favoritar, fixar_conversa, fixar_mensagem, ciente, encaminhar, lembrete, digitando, reagir, enviar_arquivo, arquivo_url, foto_grupo, descricao, usuarios, conversas, contar, abrir_direta, criar_grupo, obter, enviar, membros, sair, renomear, silenciar, apagar_mensagem, editar_mensagem.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
@@ -128,6 +128,32 @@ async function avisarNoSino(c: Ctx, para: string[], n: { titulo: string; corpo?:
   if (error) console.error("notificacoes", error);
 }
 
+// Título de uma conversa para quem pergunta (grupo: nome; individual: a outra pessoa; comigo: "(você)").
+const outroDe = (c: Ctx, v: any) => (v.tipo === "direta" ? v.chave_direta.split("|").find((u: string) => u !== c.eu) ?? c.eu : null);
+const tituloDe = (c: Ctx, v: any) => { const o = outroDe(c, v); return v.tipo === "grupo" ? v.nome : o === c.eu ? `${nomeDe(c, c.eu)} (você)` : nomeDe(c, o); };
+const ONLINE_MS = 90_000, DIGITANDO_MS = 7_000;
+async function onlineDe(usuarios: string[]) {
+  const lista = unicos(usuarios);
+  if (!lista.length) return new Set<string>();
+  const rows = await lerPorIds("ml_presenca", "usuario", lista, "usuario,visto_em");
+  const limite = Date.now() - ONLINE_MS;
+  return new Set(rows.filter((r: any) => Date.parse(r.visto_em) > limite).map((r: any) => r.usuario));
+}
+// Lembretes vencidos ("me lembre disso") viram aviso no sino. Roda nas consultas do painel.
+async function entregarLembretes(c: Ctx) {
+  const { data, error } = await sb.from("ml_conversa_lembretes").select("id,mensagem_id,conversa_id").eq("usuario", c.eu).is("enviado_em", null).lte("quando", new Date().toISOString()).limit(20);
+  if (error || !data?.length) return;
+  const msgs = new Map((await lerPorIds("ml_conversa_mensagens", "id", data.map((l: any) => l.mensagem_id), "id,autor,texto,anexo_nome,anexo_tipo,anexo_caminho,anexo_duracao,apagada")).map((m: any) => [m.id, m]));
+  const linhas = data.map((l: any) => {
+    const m: any = msgs.get(l.mensagem_id);
+    const quem = m?.autor ? (m.autor === c.eu ? "sua mensagem" : `mensagem de ${nomeDe(c, m.autor)}`) : "mensagem";
+    return { usuario: c.eu, tipo: "mensagens", titulo: `⏰ Lembrete: ${quem}`, corpo: m && !m.apagada ? resumoTexto(dizDe(m)) : "A mensagem foi apagada.", link: `/mensagens?abrir=${l.conversa_id}&msg=${l.mensagem_id}`, ref_tipo: "conversa", ref_id: l.conversa_id };
+  });
+  const { error: e2 } = await sb.from("ml_notificacoes").insert(linhas);
+  if (e2) { console.error("lembretes", e2); return; }
+  await sb.from("ml_conversa_lembretes").update({ enviado_em: new Date().toISOString() }).in("id", data.map((l: any) => l.id));
+}
+
 // ---------------------------------------------------------------- listas
 async function minhasConversas(c: Ctx) {
   const { data: meus, error } = await sb.from("ml_conversa_membros").select("*").eq("usuario", c.eu);
@@ -156,6 +182,8 @@ async function listarConversas(c: Ctx) {
   const membrosPor = new Map<string, any[]>();
   for (const m of membros) membrosPor.set(m.conversa_id, [...(membrosPor.get(m.conversa_id) ?? []), m]);
   const nomes: Record<string, string> = {};
+  await entregarLembretes(c);
+  const online = await onlineDe(convs.map((v: any) => outroDe(c, v)).filter((u: any) => u && u !== c.eu));
   const lista = convs.map((v: any) => {
     const ms = membrosPor.get(v.id) ?? [];
     const outro = v.tipo === "direta" ? v.chave_direta.split("|").find((u: string) => u !== c.eu) ?? c.eu : null;
@@ -167,14 +195,17 @@ async function listarConversas(c: Ctx) {
       id: v.id, tipo: v.tipo, titulo: v.tipo === "grupo" ? v.nome : outro === c.eu ? `${nomeDe(c, c.eu)} (você)` : nomeDe(c, outro), outro, foto: v.foto ?? null, membros: ms.map((m: any) => m.usuario),
       ultima: v.ultima_msg_em ? { texto: v.ultima_msg_texto, autor: v.ultima_msg_autor, em: v.ultima_msg_em } : null,
       naoLidas: naoLidasPor.get(v.id) ?? 0, silenciado: !!meu?.silenciado, criadoEm: v.criado_em,
+      fixada: !!meu?.fixada, online: !!outro && outro !== c.eu && online.has(outro),
     };
   });
-  lista.sort((a, b) => String(b.ultima?.em ?? b.criadoEm).localeCompare(String(a.ultima?.em ?? a.criadoEm)));
+  // Fixadas primeiro; dentro de cada grupo, a mais recente em cima.
+  lista.sort((a, b) => Number(b.fixada) - Number(a.fixada) || String(b.ultima?.em ?? b.criadoEm).localeCompare(String(a.ultima?.em ?? a.criadoEm)));
   const total = lista.filter((x) => !x.silenciado).reduce((n, x) => n + x.naoLidas, 0);
   return { conversas: lista, nomes, eu: c.eu, totalNaoLidas: total };
 }
 
 async function contar(c: Ctx) {
+  await entregarLembretes(c);
   const { convs, meuPor, naoLidasPor } = await minhasConversas(c);
   const comNovas = convs.filter((v: any) => !meuPor.get(v.id)?.silenciado && (naoLidasPor.get(v.id) ?? 0) > 0);
   const total = comNovas.reduce((n: number, v: any) => n + (naoLidasPor.get(v.id) ?? 0), 0);
@@ -288,7 +319,26 @@ async function obter(c: Ctx, b: any) {
   if (outro) nomes[outro] = nomeDe(c, outro);
   const citadas = await citacoes([...mensagens, ...alteradas]);
   for (const o of citadas.values()) if (o.autor) nomes[o.autor] = nomeDe(c, o.autor);
+  // Mensagem fixada, quem está digitando, online, comunicados (Ciente), favoritas e lembretes meus.
+  let fixada = null;
+  if (a.conv.mensagem_fixada) {
+    const { data: f } = await sb.from("ml_conversa_mensagens").select("id,seq,autor,texto,apagada,anexo_nome,anexo_tipo,anexo_caminho,anexo_duracao").eq("id", a.conv.mensagem_fixada).maybeSingle();
+    if (f && !f.apagada) { fixada = { id: f.id, seq: Number(f.seq), autor: f.autor, texto: resumoTexto(dizDe(f)) }; if (f.autor) nomes[f.autor] = nomeDe(c, f.autor); }
+  }
+  const agoraMs = Date.now();
+  const digitando = a.membros.filter((m: any) => m.usuario !== c.eu && m.digitando_em && agoraMs - Date.parse(m.digitando_em) < DIGITANDO_MS).map((m: any) => m.usuario);
+  const online = outro && outro !== c.eu ? (await onlineDe([outro])).has(outro) : false;
+  const [{ data: cs }, { data: fs }, { data: ls }] = await Promise.all([
+    sb.from("ml_conversa_cientes").select("mensagem_id,usuario,em").eq("conversa_id", a.conv.id).order("em", { ascending: true }).limit(5000),
+    sb.from("ml_conversa_favoritas").select("mensagem_id").eq("conversa_id", a.conv.id).eq("usuario", c.eu).limit(2000),
+    sb.from("ml_conversa_lembretes").select("mensagem_id,quando").eq("conversa_id", a.conv.id).eq("usuario", c.eu).is("enviado_em", null).limit(500),
+  ]);
+  const cientes: Record<string, { usuario: string; em: string }[]> = {};
+  for (const x of cs ?? []) (cientes[x.mensagem_id] ??= []).push({ usuario: x.usuario, em: x.em });
+  const lembretes: Record<string, string> = {};
+  for (const x of ls ?? []) lembretes[x.mensagem_id] = x.quando;
   return {
+    fixada, digitando, online, cientes, lembretes, favoritas: (fs ?? []).map((x: any) => x.mensagem_id),
     conversa: { id: a.conv.id, tipo: a.conv.tipo, titulo: a.conv.tipo === "grupo" ? a.conv.nome : outro === c.eu ? `${nomeDe(c, c.eu)} (você)` : nomeDe(c, outro as string), nome: a.conv.nome, outro, criador: a.conv.criador, foto: a.conv.foto ?? null, descricao: a.conv.descricao ?? "", criadoEm: a.conv.criado_em, silenciado: !!a.meu.silenciado },
     membros: a.membros.map((m: any) => ({ usuario: m.usuario, papel: m.papel, lidoAte: m.usuario === c.eu ? lidoAte : Number(m.lido_ate) })),
     mensagens: mensagens.map((m) => mensagemDe(m, citadas)),
@@ -326,7 +376,7 @@ async function lerRespondeA(conversaId: string, v: unknown): Promise<string | nu
 }
 
 function mensagemDe(m: any, mapa: Map<string, any> = new Map()) {
-  return { seq: Number(m.seq), id: m.id, autor: m.autor, tipo: m.tipo, texto: m.apagada ? "" : m.texto, anexo: m.apagada ? null : anexoDe(m), apagada: m.apagada, criadoEm: m.criado_em, editadaEm: m.apagada ? null : m.editada_em ?? null, resposta: citacaoDe(m, mapa), tarefa: m.tarefa_id ? { id: m.tarefa_id, titulo: m.tarefa_titulo || "Tarefa" } : null };
+  return { seq: Number(m.seq), id: m.id, autor: m.autor, tipo: m.tipo, texto: m.apagada ? "" : m.texto, anexo: m.apagada ? null : anexoDe(m), apagada: m.apagada, criadoEm: m.criado_em, editadaEm: m.apagada ? null : m.editada_em ?? null, resposta: citacaoDe(m, mapa), tarefa: m.tarefa_id ? { id: m.tarefa_id, titulo: m.tarefa_titulo || "Tarefa" } : null, comunicado: !!m.comunicado && !m.apagada, encaminhada: !!m.encaminhada };
 }
 
 // Editar a própria mensagem: o texto (ou a legenda do arquivo). Fica marcada como "editada";
@@ -359,9 +409,17 @@ async function enviar(c: Ctx, b: any) {
   const texto = String(b.texto ?? "").replace(/\r\n/g, "\n").trim().slice(0, 5000);
   if (!texto) erro(400, "Escreva a mensagem.");
   const respondeA = await lerRespondeA(a.conv.id, b.responde_a);
-  const { data, error } = await sb.from("ml_conversa_mensagens").insert({ conversa_id: a.conv.id, autor: c.eu, tipo: "mensagem", texto, responde_a: respondeA }).select("*").single();
+  // Tarefa criada a partir de uma mensagem: o cartão "Sobre a tarefa" vai junto.
+  let tarefa: { id: string; titulo: string } | null = null;
+  if (txt(b.tarefa_id)) {
+    const { data: t } = await sb.from("ml_tarefas").select("id,titulo").eq("id", txt(b.tarefa_id)).maybeSingle();
+    if (t) tarefa = { id: t.id, titulo: String(t.titulo).slice(0, 200) };
+  }
+  const comunicado = b.comunicado === true;
+  const { data, error } = await sb.from("ml_conversa_mensagens").insert({ conversa_id: a.conv.id, autor: c.eu, tipo: "mensagem", texto, responde_a: respondeA, comunicado, tarefa_id: tarefa?.id ?? null, tarefa_titulo: tarefa?.titulo ?? null }).select("*").single();
   if (error) throw error;
-  await sb.from("ml_conversas").update({ ultima_msg_em: data.criado_em, ultima_msg_texto: resumoTexto(texto), ultima_msg_autor: c.eu }).eq("id", a.conv.id);
+  await sb.from("ml_conversas").update({ ultima_msg_em: data.criado_em, ultima_msg_texto: resumoTexto(`${comunicado ? "📢 " : tarefa ? "📋 " : ""}${texto}`), ultima_msg_autor: c.eu }).eq("id", a.conv.id);
+  await sb.from("ml_conversa_membros").update({ digitando_em: null }).eq("conversa_id", a.conv.id).eq("usuario", c.eu);
   await sb.from("ml_conversa_membros").update({ lido_ate: Number(data.seq) }).eq("conversa_id", a.conv.id).eq("usuario", c.eu);
   return { ok: true, mensagem: mensagemDe(data, await citacoes([data])) };
 }
@@ -559,7 +617,159 @@ async function apagarMensagem(c: Ctx, b: any) {
   return { ok: true };
 }
 
+// ---------------------------------------------------------------- melhorias (dez/2026)
+async function mensagemDaConversa(convId: string, v: unknown, cols = "*") {
+  const mid = txt(v);
+  if (!UUID.test(mid)) erro(400, "Mensagem inválida.");
+  const { data: m, error } = await sb.from("ml_conversa_mensagens").select(cols).eq("id", mid).maybeSingle();
+  if (error) throw error;
+  if (!m || (m as any).conversa_id !== convId || (m as any).tipo !== "mensagem" || (m as any).apagada) erro(404, "Não encontrei essa mensagem.");
+  return m as any;
+}
+
+// Fixar a conversa no topo da MINHA lista.
+async function fixarConversa(c: Ctx, b: any) {
+  const a = await carregarConversa(c, b.id);
+  const { error } = await sb.from("ml_conversa_membros").update({ fixada: b.fixada === true }).eq("conversa_id", a.conv.id).eq("usuario", c.eu);
+  if (error) throw error;
+  return { ok: true };
+}
+
+// Fixar uma mensagem no topo da conversa (para todos). Em grupo, só quem administra.
+async function fixarMensagem(c: Ctx, b: any) {
+  const a = await carregarConversa(c, b.id);
+  if (a.conv.tipo === "grupo" && !a.admin) erro(403, "Só quem administra o grupo fixa mensagens.");
+  let mid: string | null = null;
+  if (txt(b.mensagem_id)) mid = (await mensagemDaConversa(a.conv.id, b.mensagem_id, "id,conversa_id,tipo,apagada")).id;
+  if ((a.conv.mensagem_fixada ?? null) === mid) return { ok: true, semMudanca: true };
+  const { error } = await sb.from("ml_conversas").update({ mensagem_fixada: mid }).eq("id", a.conv.id);
+  if (error) throw error;
+  const s = await mensagemSistema(a.conv.id, mid ? `${nomeDe(c, c.eu)} fixou uma mensagem.` : `${nomeDe(c, c.eu)} desafixou a mensagem.`);
+  await sb.from("ml_conversa_membros").update({ lido_ate: s }).eq("conversa_id", a.conv.id).eq("usuario", c.eu);
+  return { ok: true };
+}
+
+// "Ciente" num comunicado: registra quem e quando (não dá para desfazer).
+async function ciente(c: Ctx, b: any) {
+  const a = await carregarConversa(c, b.id);
+  const m = await mensagemDaConversa(a.conv.id, b.mensagem_id, "id,conversa_id,tipo,apagada,comunicado,autor");
+  if (!m.comunicado) erro(400, "Essa mensagem não é um comunicado.");
+  if (m.autor === c.eu) erro(400, "Quem enviou o comunicado não precisa dar ciente.");
+  const { error } = await sb.from("ml_conversa_cientes").upsert({ mensagem_id: m.id, conversa_id: a.conv.id, usuario: c.eu }, { onConflict: "mensagem_id,usuario", ignoreDuplicates: true });
+  if (error) throw error;
+  const { data } = await sb.from("ml_conversa_cientes").select("usuario,em").eq("mensagem_id", m.id).order("em", { ascending: true });
+  return { ok: true, cientes: data ?? [] };
+}
+
+// Encaminhar uma mensagem (texto e/ou arquivo) para até 10 conversas minhas.
+async function encaminhar(c: Ctx, b: any) {
+  const origem = await carregarConversa(c, b.id);
+  const m = await mensagemDaConversa(origem.conv.id, b.mensagem_id);
+  const destinos = unicos(Array.isArray(b.para) ? b.para : []).slice(0, 10);
+  if (!destinos.length) erro(400, "Escolha para qual conversa encaminhar.");
+  let feitos = 0;
+  for (const dest of destinos) {
+    const a = await carregarConversa(c, dest);
+    let caminho: string | null = null;
+    if (m.anexo_caminho) {
+      caminho = `conversas/${a.conv.id}/${crypto.randomUUID()}-${nomeSeguro(m.anexo_nome || "arquivo")}`;
+      const { error: eCp } = await sb.storage.from(BUCKET_ARQUIVOS).copy(m.anexo_caminho, caminho);
+      if (eCp) throw eCp;
+    }
+    const { data, error } = await sb.from("ml_conversa_mensagens").insert({
+      conversa_id: a.conv.id, autor: c.eu, tipo: "mensagem", texto: m.texto ?? "", encaminhada: true,
+      anexo_nome: caminho ? m.anexo_nome : null, anexo_tipo: caminho ? m.anexo_tipo : null, anexo_tamanho: caminho ? m.anexo_tamanho : null,
+      anexo_duracao: caminho ? m.anexo_duracao : null, anexo_caminho: caminho,
+    }).select("*").single();
+    if (error) { if (caminho) await sb.storage.from(BUCKET_ARQUIVOS).remove([caminho]); throw error; }
+    await sb.from("ml_conversas").update({ ultima_msg_em: data.criado_em, ultima_msg_texto: resumoTexto(`↪ ${dizDe(data)}`), ultima_msg_autor: c.eu }).eq("id", a.conv.id);
+    await sb.from("ml_conversa_membros").update({ lido_ate: Number(data.seq) }).eq("conversa_id", a.conv.id).eq("usuario", c.eu);
+    feitos++;
+  }
+  return { ok: true, encaminhadas: feitos };
+}
+
+// Estrela numa mensagem (só minha lista de favoritas). Clicar de novo tira.
+async function favoritar(c: Ctx, b: any) {
+  const a = await carregarConversa(c, b.id);
+  const m = await mensagemDaConversa(a.conv.id, b.mensagem_id, "id,conversa_id,tipo,apagada");
+  const { data: ja } = await sb.from("ml_conversa_favoritas").select("mensagem_id").eq("usuario", c.eu).eq("mensagem_id", m.id).maybeSingle();
+  if (ja) { const { error } = await sb.from("ml_conversa_favoritas").delete().eq("usuario", c.eu).eq("mensagem_id", m.id); if (error) throw error; return { ok: true, favorita: false }; }
+  const { error } = await sb.from("ml_conversa_favoritas").insert({ usuario: c.eu, mensagem_id: m.id, conversa_id: a.conv.id });
+  if (error) throw error;
+  return { ok: true, favorita: true };
+}
+
+// Resultado de mensagem (pesquisa/favoritas): conversa, quem, trecho, quando.
+async function comoResultado(c: Ctx, msgs: any[], termo = "") {
+  const convs = new Map((await lerPorIds("ml_conversas", "id", unicos(msgs.map((m) => m.conversa_id)))).map((v: any) => [v.id, v]));
+  return msgs.filter((m) => convs.has(m.conversa_id)).map((m) => {
+    const texto = String(dizDe(m) ?? "").replace(/\s+/g, " ");
+    let trecho = texto;
+    const i = termo ? texto.toLowerCase().indexOf(termo.toLowerCase()) : -1;
+    if (i > 50) trecho = `…${texto.slice(i - 40)}`;
+    return { conversaId: m.conversa_id, titulo: tituloDe(c, convs.get(m.conversa_id)), tipo: convs.get(m.conversa_id).tipo, mensagemId: m.id, seq: Number(m.seq), autor: m.autor, autorNome: m.autor ? (m.autor === c.eu ? "Você" : nomeDe(c, m.autor)) : "", texto: trecho.slice(0, 200), em: m.criado_em };
+  });
+}
+
+async function minhasIdsDeConversa(c: Ctx) {
+  const { data, error } = await sb.from("ml_conversa_membros").select("conversa_id,saiu_em").eq("usuario", c.eu);
+  if (error) throw error;
+  const ids = (data ?? []).filter((m: any) => !m.saiu_em).map((m: any) => m.conversa_id);
+  return (await lerPorIds("ml_conversas", "id", ids, "id,apagada")).filter((v: any) => !v.apagada).map((v: any) => v.id);
+}
+
+// Pesquisar nas mensagens de todas as minhas conversas (texto e nome de arquivo).
+async function buscar(c: Ctx, b: any) {
+  const termo = txt(b.q).replace(/\s+/g, " ").slice(0, 100);
+  if (termo.length < 2) return { resultados: [] };
+  const padrao = `%${termo.replace(/[\\%_]/g, (x) => `\\${x}`)}%`;
+  const ids = await minhasIdsDeConversa(c);
+  const achadas: any[] = [];
+  for (const f of fatiar(ids)) {
+    for (const coluna of ["texto", "anexo_nome"]) {
+      const { data, error } = await sb.from("ml_conversa_mensagens").select("*").in("conversa_id", f).eq("tipo", "mensagem").eq("apagada", false).ilike(coluna, padrao).order("criado_em", { ascending: false }).limit(60);
+      if (error) throw error;
+      achadas.push(...(data ?? []));
+    }
+  }
+  const unicas = [...new Map(achadas.map((m) => [m.id, m])).values()].sort((x, y) => String(y.criado_em).localeCompare(String(x.criado_em))).slice(0, 60);
+  return { resultados: await comoResultado(c, unicas, termo) };
+}
+
+async function favoritas(c: Ctx) {
+  const { data, error } = await sb.from("ml_conversa_favoritas").select("mensagem_id").eq("usuario", c.eu).order("criado_em", { ascending: false }).limit(200);
+  if (error) throw error;
+  const ids = new Set(await minhasIdsDeConversa(c));
+  const msgs = (await lerPorIds("ml_conversa_mensagens", "id", (data ?? []).map((x: any) => x.mensagem_id))).filter((m: any) => !m.apagada && ids.has(m.conversa_id));
+  const ordem = new Map((data ?? []).map((x: any, i: number) => [x.mensagem_id, i]));
+  msgs.sort((x: any, y: any) => (ordem.get(x.id) ?? 0) - (ordem.get(y.id) ?? 0));
+  return { resultados: await comoResultado(c, msgs) };
+}
+
+// "Me lembre disso": data/hora no futuro (até 1 ano). cancelar: tira o lembrete pendente.
+async function lembrete(c: Ctx, b: any) {
+  const a = await carregarConversa(c, b.id);
+  const m = await mensagemDaConversa(a.conv.id, b.mensagem_id, "id,conversa_id,tipo,apagada");
+  await sb.from("ml_conversa_lembretes").delete().eq("usuario", c.eu).eq("mensagem_id", m.id).is("enviado_em", null);
+  if (b.cancelar === true) return { ok: true, quando: null };
+  const quando = Date.parse(txt(b.quando));
+  if (!Number.isFinite(quando) || quando < Date.now() + 30_000) erro(400, "Escolha uma data e hora no futuro.");
+  if (quando > Date.now() + 366 * 86400000) erro(400, "O lembrete pode ser de até 1 ano.");
+  const { error } = await sb.from("ml_conversa_lembretes").insert({ usuario: c.eu, mensagem_id: m.id, conversa_id: a.conv.id, quando: new Date(quando).toISOString() });
+  if (error) throw error;
+  return { ok: true, quando: new Date(quando).toISOString() };
+}
+
+// "digitando…": a tela avisa a cada poucos segundos enquanto a pessoa escreve.
+async function digitando(c: Ctx, b: any) {
+  const a = await carregarConversa(c, b.id);
+  await sb.from("ml_conversa_membros").update({ digitando_em: b.parou === true ? null : new Date().toISOString() }).eq("conversa_id", a.conv.id).eq("usuario", c.eu);
+  return { ok: true };
+}
+
 const ACOES: Record<string, (c: Ctx, b: any) => Promise<unknown>> = {
+  buscar, favoritas: (c) => favoritas(c), favoritar, fixar_conversa: fixarConversa, fixar_mensagem: fixarMensagem, ciente, encaminhar, lembrete, digitando,
   usuarios: (c) => usuarios(c), conversas: (c) => listarConversas(c), contar: (c) => contar(c),
   abrir_direta: abrirDireta, criar_grupo: criarGrupo, obter, enviar, membros: mudarMembros, sair, renomear, silenciar, apagar_mensagem: apagarMensagem, editar_mensagem: editarMensagem, foto_grupo: fotoGrupo, descricao, enviar_arquivo: enviarArquivo, arquivo_url: arquivoUrl, reagir,
 };
@@ -574,6 +784,9 @@ Deno.serve(async (req) => {
     const fn = ACOES[txt(b.action)];
     if (!fn) return json({ erro: "Ação inválida." }, 400);
     const c = await carregarCtx(cracha);
+    // Online: cada consulta do painel marca a pessoa como vista agora.
+    const { error: ePres } = await sb.from("ml_presenca").upsert({ usuario: c.eu, visto_em: new Date().toISOString() });
+    if (ePres) console.error("presenca", ePres);
     return json(await fn(c, b));
   } catch (e) {
     if (e instanceof Falha) return json({ erro: e.message, ...(e.status === 401 ? { semSessao: true } : {}) }, e.status);
