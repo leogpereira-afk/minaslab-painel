@@ -1,7 +1,7 @@
 // Uma conversa aberta: mensagens, envio, tique de "visualizado" e participantes do grupo.
 // Atualiza sozinha a cada poucos segundos (só as mensagens novas, pela posição `seq`).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, CheckCheck, ClipboardList, Loader2, Mic, PanelRight, Paperclip, Pencil, Reply, Send, Smile, Trash2, UserPlus, X } from "lucide-react";
+import { AlarmClock, ArrowLeft, Check, CheckCheck, ClipboardList, CornerUpRight, Loader2, Megaphone, Mic, PanelRight, Paperclip, Pencil, Pin, PinOff, Reply, Send, Smile, Star, Trash2, UserPlus, X } from "lucide-react";
 import { clsx } from "clsx";
 import Avatar from "../tarefas/Avatar.jsx";
 import SobreConversa from "./SobreConversa.jsx";
@@ -18,13 +18,14 @@ import { ACEITAR_NO_INPUT_MENSAGEM, EXTENSOES_MENSAGEM, lerArquivoParaEnvio, pro
 import { corDoAvatar, horaLocal } from "../../lib/tarefas.js";
 import { alternarReacaoLocal, aplicarAlteradas, comSeparadores, ehAudioMensagem, mesclarMensagens, quemViu, situacaoDaMensagem, ultimaEditavel } from "../../lib/mensagens.js";
 import { useNavigate } from "react-router-dom";
-import { tarefaMensagem } from "../../services/tarefas.js";
-import { avisarContador, conversaApagarMensagem, conversaEditarMensagem, conversaEnviar, conversaEnviarArquivo, conversaEnviarAudio, conversaObter, conversaReagir, conversaSilenciar } from "../../services/mensagens.js";
+import { tarefaCriar, tarefaMensagem } from "../../services/tarefas.js";
+import { ICONES, JanelaCientes, JanelaCriarTarefa, JanelaEncaminhar, JanelaLembrete, MenuMensagem } from "./AcoesMensagem.jsx";
+import { avisarContador, conversaApagarMensagem, conversaCiente, conversaDigitando, conversaEditarMensagem, conversaEncaminhar, conversaEnviar, conversaEnviarArquivo, conversaEnviarAudio, conversaFavoritar, conversaFixar, conversaFixarMensagem, conversaLembrete, conversaObter, conversaReagir, conversaSilenciar } from "../../services/mensagens.js";
 
 const INTERVALO = 4000;
 let contadorLocal = 0;
 
-export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, compacto = false }) {
+export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, compacto = false, irPara = null, fixadaNaLista = false }) {
   const [dados, setDados] = useState(null);
   const [mensagens, setMensagens] = useState([]);
   const [maisAntigas, setMaisAntigas] = useState(false);
@@ -48,6 +49,25 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
   // "Responder na tarefa": a próxima mensagem vai como comentário da tarefa (e volta aqui pelo servidor).
   const [naTarefa, setNaTarefa] = useState(null); // { id, titulo }
   const navigate = useNavigate();
+  // Ações do menu ⋯ (cada uma abre a sua janela com a mensagem escolhida).
+  const [encaminhando, setEncaminhando] = useState(null);
+  const [criandoTarefa, setCriandoTarefa] = useState(null);
+  const [lembrando, setLembrando] = useState(null);
+  const [vendoCientes, setVendoCientes] = useState(null);
+  const [comunicado, setComunicado] = useState(false); // próxima mensagem vai como comunicado (pede "Ciente")
+  const [fixadaLista, setFixadaLista] = useState(fixadaNaLista);
+  useEffect(() => setFixadaLista(fixadaNaLista), [fixadaNaLista]);
+  const [aviso, setAviso] = useState("");
+  useEffect(() => { if (!aviso) return undefined; const t = setTimeout(() => setAviso(""), 3500); return () => clearTimeout(t); }, [aviso]);
+  // "digitando…": avisa o servidor no máximo a cada 3 s enquanto há texto no campo.
+  const ultimoDigitando = useRef(0);
+  useEffect(() => {
+    if (!texto.trim() || editando) return;
+    const agoraMs = Date.now();
+    if (agoraMs - ultimoDigitando.current < 3000) return;
+    ultimoDigitando.current = agoraMs;
+    conversaDigitando(id).catch(() => {});
+  }, [texto]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const aplicar = useCallback((r, { substituir }) => {
     if (r.agora) ultimaSync.current = r.agora;
@@ -73,7 +93,7 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
   }, [id, aplicar, aoMudou]);
 
   useEffect(() => {
-    setDados(null); setMensagens([]); setTexto(""); setErro(""); setEditando(null); setRespondendo(null); setNaTarefa(null); ultimaSeq.current = 0; ultimaSync.current = ""; colarNoFim.current = true;
+    setDados(null); setMensagens([]); setTexto(""); setErro(""); setEditando(null); setRespondendo(null); setNaTarefa(null); setComunicado(false); ultimaSeq.current = 0; ultimaSync.current = ""; colarNoFim.current = true;
     void carregar({ inicial: true });
     const t = setInterval(() => { if (!document.hidden) void carregar(); }, INTERVALO);
     const volta = () => { if (!document.hidden) void carregar(); };
@@ -168,14 +188,16 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
       return;
     }
     const citada = respondendo;
-    const provisoria = { id: `local-${++contadorLocal}`, seq: null, autor: eu, tipo: "mensagem", texto: t, apagada: false, criadoEm: new Date().toISOString(), resposta: citacaoLocal(citada) };
+    const comoComunicado = comunicado;
+    const provisoria = { id: `local-${++contadorLocal}`, seq: null, autor: eu, tipo: "mensagem", texto: t, apagada: false, criadoEm: new Date().toISOString(), resposta: citacaoLocal(citada), comunicado: comoComunicado };
     colarNoFim.current = true;
     setMensagens((l) => [...l, provisoria]);
     setTexto("");
     setRespondendo(null);
+    setComunicado(false);
     setEnviando(true);
     try {
-      const r = await conversaEnviar(id, t, citada?.id || null);
+      const r = await conversaEnviar(id, t, citada?.id || null, comoComunicado ? { comunicado: true } : {});
       setMensagens((l) => mesclarMensagens(l.filter((m) => m.id !== provisoria.id), [r.mensagem]));
       ultimaSeq.current = Math.max(ultimaSeq.current, r.mensagem.seq);
       aoMudou?.();
@@ -183,6 +205,7 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
       setMensagens((l) => l.filter((m) => m.id !== provisoria.id));
       setTexto(t);
       setRespondendo(citada);
+      setComunicado(comoComunicado);
       setErro(ex.message);
     } finally { setEnviando(false); campo.current?.focus(); }
   };
@@ -275,6 +298,56 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
     if (!window.confirm("Apagar esta mensagem para todos?")) return;
     try { await conversaApagarMensagem(id, m.id); setMensagens((l) => l.map((x) => (x.id === m.id ? { ...x, apagada: true, texto: "" } : x))); aoMudou?.(); } catch (ex) { setErro(ex.message); }
   };
+  // ---- ações do menu ⋯
+  const recarregarTudo = async () => { await carregar({ inicial: true }); aoMudou?.(); };
+  const alternarFavorita = async (m) => {
+    const era = (dados.favoritas || []).includes(m.id);
+    setDados((d) => ({ ...d, favoritas: era ? d.favoritas.filter((x) => x !== m.id) : [...(d.favoritas || []), m.id] }));
+    try { await conversaFavoritar(id, m.id); setAviso(era ? "Tirada das favoritas." : "Mensagem favoritada ⭐"); } catch (ex) { setErro(ex.message); await carregar({ inicial: true }); }
+  };
+  const fixarMensagem = async (m) => {
+    try { await conversaFixarMensagem(id, m?.id || null); await recarregarTudo(); setAviso(m ? "Mensagem fixada no topo." : "Mensagem desafixada."); } catch (ex) { setErro(ex.message); }
+  };
+  const darCiente = async (m) => {
+    try { const r = await conversaCiente(id, m.id); setDados((d) => ({ ...d, cientes: { ...(d.cientes || {}), [m.id]: r.cientes } })); } catch (ex) { setErro(ex.message); }
+  };
+  const alternarFixadaLista = async () => {
+    const nova = !fixadaLista;
+    setFixadaLista(nova);
+    try { await conversaFixar(id, nova); aoMudou?.(); setAviso(nova ? "Conversa fixada no topo da lista." : "Conversa desafixada."); } catch (ex) { setFixadaLista(!nova); setErro(ex.message); }
+  };
+  // Pular até uma mensagem (pesquisa, lembrete, fixada): carrega as mais antigas até achar.
+  const irAte = useCallback(async (mid) => {
+    for (let i = 0; i < 25; i++) {
+      if (document.getElementById(`msg-${mid}`)) { colarNoFim.current = false; requestAnimationFrame(() => irParaMensagem(mid)); return true; }
+      const primeira = [...document.querySelectorAll("[data-seq]")].map((el) => Number(el.dataset.seq)).filter(Boolean).sort((a, b) => a - b)[0];
+      if (!primeira) return false;
+      const r = await conversaObter(id, { antes: primeira });
+      if (!r.mensagens.length) return false;
+      colarNoFim.current = false;
+      setMensagens((l) => mesclarMensagens(l, r.mensagens));
+      setMaisAntigas(r.maisAntigas);
+      await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    }
+    return false;
+  }, [id]);
+  const irParaFeito = useRef(null);
+  useEffect(() => {
+    if (!irPara || !dados || irParaFeito.current === `${id}|${irPara}`) return;
+    irParaFeito.current = `${id}|${irPara}`;
+    void irAte(irPara).then((achou) => { if (!achou) setAviso("Não achei essa mensagem (pode ter sido apagada)."); });
+  }, [irPara, dados, id, irAte]);
+  const itensDoMenu = (m, minha) => [
+    { rotulo: "Criar tarefa", icone: ICONES.tarefa, acao: () => setCriandoTarefa(m) },
+    { rotulo: "Encaminhar", icone: ICONES.encaminhar, acao: () => setEncaminhando(m) },
+    (!grupo || dados.pode.gerir) && (dados.fixada?.id === m.id
+      ? { rotulo: "Desafixar da conversa", icone: ICONES.desafixar, acao: () => fixarMensagem(null) }
+      : { rotulo: "Fixar na conversa", icone: ICONES.fixar, acao: () => fixarMensagem(m) }),
+    { rotulo: dados.lembretes?.[m.id] ? "Mudar lembrete" : "Me lembre disso", icone: ICONES.lembrete, acao: () => setLembrando(m) },
+    { rotulo: (dados.favoritas || []).includes(m.id) ? "Tirar das favoritas" : "Favoritar", icone: ICONES.estrela, acao: () => alternarFavorita(m) },
+    minha && m.comunicado && { rotulo: "Ver quem deu ciente", icone: Megaphone, acao: () => setVendoCientes(m) },
+  ];
+
   const alternarSilencio = async () => {
     const novo = !dados.conversa.silenciado;
     try { await conversaSilenciar(id, novo); setDados((d) => ({ ...d, conversa: { ...d.conversa, silenciado: novo } })); aoMudou?.(); avisarContador(); } catch (ex) { setErro(ex.message); }
@@ -289,6 +362,7 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
   const tamIcone = compacto ? 16 : 19;
   const anexarEmoji = (
     <>
+      {grupo && <button type="button" className={clsx("btn-ghost shrink-0 p-0", compacto ? "h-7 w-7" : tamBotao, comunicado ? "bg-violet-100 text-violet-700" : "text-slate-500")} onClick={() => setComunicado((v) => !v)} disabled={!!editando || !!naTarefa} aria-pressed={comunicado} aria-label="Enviar como comunicado (pede Ciente)" title="Comunicado: cada pessoa confirma com Ciente"><Megaphone size={tamIcone} /></button>}
       <button type="button" className={clsx("btn-ghost shrink-0 p-0 text-slate-500", compacto ? "h-7 w-7" : tamBotao)} onClick={() => entradaArquivo.current?.click()} disabled={enviando || !!editando} aria-label="Anexar arquivo" title="Anexar arquivo ou imagem"><Paperclip size={tamIcone} /></button>
       <span className="relative">
         <button type="button" className={clsx("btn-ghost shrink-0 p-0 text-slate-500", compacto ? "h-7 w-7" : tamBotao)} onClick={() => setEmojiAberto((v) => !v)} aria-expanded={emojiAberto} aria-label="Escolher emoji" title="Emojis"><Smile size={tamIcone} /></button>
@@ -306,12 +380,30 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
           {grupo ? <FotoGrupo foto={c.foto} tamanho={compacto ? 32 : 40} /> : <Avatar usuario={c.outro} nome={c.titulo} tamanho={compacto ? 32 : 40} />}
           <span className="min-w-0 flex-1">
             <span className={clsx("block truncate font-display font-semibold text-slate-900", compacto ? "text-sm" : "text-base")}>{c.titulo}</span>
-            {grupo && <span className="block truncate text-xs text-slate-500">{dados.membros.length} participantes</span>}
+            {dados.digitando?.length > 0
+              ? <span className="block truncate text-xs font-medium text-emerald-600">{grupo ? `${dados.digitando.map((u) => nomeDe(u).split(" ")[0]).join(", ")} ${dados.digitando.length > 1 ? "estão" : "está"} digitando…` : "digitando…"}</span>
+              : grupo ? <span className="block truncate text-xs text-slate-500">{dados.membros.length} participantes</span>
+              : dados.online ? <span className="flex items-center gap-1 text-xs text-emerald-600"><span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />online agora</span> : null}
           </span>
+        </button>
+        <button type="button" className={clsx("btn-ghost h-9 w-9 p-0", fixadaLista && "text-sky-700")} onClick={alternarFixadaLista} aria-pressed={fixadaLista}
+          aria-label={fixadaLista ? "Desafixar conversa do topo da lista" : "Fixar conversa no topo da lista"} title={fixadaLista ? "Desafixar do topo da lista" : "Fixar no topo da lista"}>
+          {fixadaLista ? <PinOff size={17} /> : <Pin size={17} />}
         </button>
         {grupo && dados.pode.gerir && <button type="button" className="btn-ghost h-9 w-9 p-0" onClick={() => setPainel(true)} aria-label="Adicionar pessoas ao grupo" title="Adicionar pessoas"><UserPlus size={17} /></button>}
         <button type="button" className={clsx("btn-ghost h-9 w-9 p-0", painel && "bg-sky-50 text-sky-700")} onClick={() => setPainel((v) => !v)} aria-pressed={painel} aria-label={grupo ? "Sobre o grupo" : "Sobre a conversa"} title={grupo ? "Sobre o grupo" : "Sobre a conversa"}><PanelRight size={17} /></button>
       </header>
+      {dados.fixada && (
+        <div className="flex items-center gap-2 border-b bg-amber-50/70 px-3 py-1.5" style={{ borderColor: "var(--hairline)" }}>
+          <Pin size={14} className="shrink-0 text-amber-700" aria-hidden="true" />
+          <button type="button" className="min-w-0 flex-1 text-left" onClick={() => void irAte(dados.fixada.id)} title="Ir até a mensagem fixada">
+            <span className="block text-[11px] font-semibold text-amber-800">Mensagem fixada{dados.fixada.autor ? ` · ${dados.fixada.autor === eu ? "você" : nomeDe(dados.fixada.autor)}` : ""}</span>
+            <span className="block truncate text-xs text-slate-700">{dados.fixada.texto || "Mensagem"}</span>
+          </button>
+          {(!grupo || dados.pode.gerir) && <button type="button" className="rounded p-1 text-slate-500 hover:bg-amber-100" onClick={() => fixarMensagem(null)} aria-label="Desafixar mensagem" title="Desafixar"><X size={14} /></button>}
+        </div>
+      )}
+      {aviso && <div role="status" className="border-b bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800" style={{ borderColor: "var(--hairline)" }}>{aviso}</div>}
 
       <div ref={rolagem} onScroll={aoRolar} className="fundo-laboratorio min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-3" role="log" aria-live="polite" aria-label="Mensagens">
         {maisAntigas && <div className="pb-2 text-center"><button type="button" className="rounded-full bg-white/85 px-3 py-0.5 text-xs font-medium text-sky-700 underline shadow-sm" onClick={maisAntigasPedir} disabled={carregandoAntigas}>{carregandoAntigas ? "Carregando..." : "Ver mensagens mais antigas"}</button></div>}
@@ -326,15 +418,18 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
           const situacao = minha ? situacaoDaMensagem(m, dados.membros, eu) : null;
           const viram = grupo && minha && situacao ? quemViu(m, dados.membros, eu) : [];
           return (
-            <div key={it.chave} id={m.id ? `msg-${m.id}` : undefined} className={clsx("group flex items-end gap-1.5 transition", minha ? "justify-end" : "justify-start", !mesmoAutor && "pt-1.5")}>
+            <div key={it.chave} id={m.id ? `msg-${m.id}` : undefined} data-seq={m.seq ?? undefined} className={clsx("group flex items-end gap-1.5 transition", minha ? "justify-end" : "justify-start", !mesmoAutor && "pt-1.5")}>
               {!minha && grupo && (mesmoAutor ? <span className="w-7 shrink-0" /> : <Avatar usuario={m.autor} nome={nomeDe(m.autor)} tamanho={28} />)}
+              {minha && !m.apagada && m.seq != null && <MenuMensagem itens={itensDoMenu(m, true)} lado="esquerda" />}
               {minha && !m.apagada && m.seq != null && <BotaoResponder aoResponder={() => comecarResposta(m)} />}
               {minha && !m.apagada && m.seq != null && <BotaoReagir aoReagir={(e) => reagir(m, e)} lado="esquerda" />}
               {minha && !m.apagada && m.seq != null && !ehAudioMensagem(m) && <button type="button" className="mb-1 rounded p-1 text-slate-400 hover:bg-sky-50 hover:text-sky-600" onClick={() => comecarEdicao(m)} aria-label="Editar mensagem" title="Editar mensagem"><Pencil size={13} /></button>}
               {minha && !m.apagada && m.seq != null && <button type="button" className="mb-1 rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => apagar(m)} aria-label="Apagar mensagem" title="Apagar mensagem"><Trash2 size={13} /></button>}
               <div onDoubleClick={() => { if (!m.apagada && m.seq != null) { window.getSelection?.()?.removeAllRanges?.(); void reagir(m, "👍"); } }} title={!m.apagada && m.seq != null ? "Dois cliques para curtir 👍" : undefined}
-                className={clsx("max-w-[78%] rounded-2xl px-3 py-1.5 text-sm shadow-sm", minha ? "rounded-br-md bg-sky-100 text-slate-900" : "rounded-bl-md bg-white text-slate-900", !minha && !m.apagada && mencionaUsuario(m.texto, eu, ehUsuario) && "bg-amber-50 ring-2 ring-amber-300", editando?.id === m.id && "ring-2 ring-sky-400")}>
+                className={clsx("max-w-[78%] rounded-2xl px-3 py-1.5 text-sm shadow-sm", minha ? "rounded-br-md bg-sky-100 text-slate-900" : "rounded-bl-md bg-white text-slate-900", m.comunicado && !m.apagada && "ring-2 ring-violet-300", !minha && !m.apagada && mencionaUsuario(m.texto, eu, ehUsuario) && "bg-amber-50 ring-2 ring-amber-300", editando?.id === m.id && "ring-2 ring-sky-400")}>
                 {!minha && grupo && !mesmoAutor && <p className="text-xs font-semibold" style={{ color: corDoAvatar(m.autor) }}>{nomeDe(m.autor)}</p>}
+                {m.encaminhada && !m.apagada && <p className="flex items-center gap-1 text-[11px] italic text-slate-500"><CornerUpRight size={12} aria-hidden="true" />Encaminhada</p>}
+                {m.comunicado && !m.apagada && <p className="mb-0.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-violet-700"><Megaphone size={12} aria-hidden="true" />Comunicado</p>}
                 {m.tarefa && !m.apagada && (
                   <div className={clsx("mb-1 rounded-lg border-l-4 border-amber-400 px-2 py-1", minha ? "bg-white/60" : "bg-amber-50")}>
                     <button type="button" className="flex w-full items-center gap-1.5 text-left text-xs font-semibold text-amber-900 hover:underline" title="Abrir a tarefa"
@@ -353,7 +448,22 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
                 {m.resposta && !m.apagada && <Citacao c={m.resposta} nomeDe={nomeDe} eu={eu} minha={minha} aoClicar={() => irParaMensagem(m.resposta.id)} />}
                 {m.apagada ? <p className="italic text-slate-400">Mensagem apagada</p> : <>{m.anexo && <AnexoMensagem conversaId={id} mensagem={m} minha={minha} />}{m.texto && <TextoRico texto={m.texto} nomeDe={nomeDe} ehUsuario={ehUsuario} eu={eu} className={m.anexo ? "mt-1.5" : undefined} />}</>}
                 {!m.apagada && <ReacoesMensagem reacoes={dados.reacoes?.[m.id]} eu={eu} nomes={dados.nomes || {}} aoAlternar={(e) => reagir(m, e)} minha={minha} />}
+                {m.comunicado && !m.apagada && m.seq != null && (() => {
+                  const lista = dados.cientes?.[m.id] || [];
+                  const total = dados.membros.filter((x) => x.usuario !== m.autor).length;
+                  const meu = lista.find((x) => x.usuario === eu);
+                  return (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 border-t border-violet-200 pt-1.5">
+                      {!minha && (meu
+                        ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><Check size={13} aria-hidden="true" />Você deu ciente às {horaLocal(meu.em)}</span>
+                        : <button type="button" className="rounded-full bg-violet-600 px-3 py-0.5 text-xs font-semibold text-white hover:bg-violet-700" onClick={() => darCiente(m)}>Ciente</button>)}
+                      <button type="button" className="text-[11px] text-violet-700 underline" onClick={() => setVendoCientes(m)}>{lista.length} de {total} {total === 1 ? "deu" : "deram"} ciente</button>
+                    </div>
+                  );
+                })()}
                 <p className="mt-0.5 flex items-center justify-end gap-1 text-[11px] text-slate-400">
+                  {(dados.favoritas || []).includes(m.id) && <Star size={11} className="fill-amber-400 text-amber-400" aria-label="Favorita" />}
+                  {dados.lembretes?.[m.id] && <span title={`Lembrete: ${new Date(dados.lembretes[m.id]).toLocaleString("pt-BR")}`}><AlarmClock size={11} className="text-sky-600" aria-label="Com lembrete" /></span>}
                   {m.editadaEm && !m.apagada && <span className="italic" title={`Editada às ${horaLocal(m.editadaEm)}`}>editada</span>}
                   {horaLocal(m.criadoEm)}
                   {minha && !m.apagada && (situacao === "enviando" ? <Loader2 size={12} className="animate-spin" aria-label="Enviando" /> : situacao === "visualizada" ? <CheckCheck size={14} className="text-sky-600" aria-label="Visualizada" /> : <Check size={14} aria-label="Enviada" />)}
@@ -362,6 +472,7 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
               </div>
               {!minha && !m.apagada && m.seq != null && <BotaoReagir aoReagir={(e) => reagir(m, e)} lado="direita" />}
               {!minha && !m.apagada && m.seq != null && <BotaoResponder aoResponder={() => comecarResposta(m)} />}
+              {!minha && !m.apagada && m.seq != null && <MenuMensagem itens={itensDoMenu(m, false)} lado="direita" />}
             </div>
           );
         })}
@@ -383,6 +494,13 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
             <p className="truncate text-xs text-slate-600">{resumoDe(respondendo) || "Mensagem"}</p>
           </div>
           <button type="button" className="rounded p-1 text-slate-500 hover:bg-slate-100" onClick={cancelarResposta} aria-label="Cancelar resposta" title="Cancelar resposta (Esc)"><X size={14} /></button>
+        </div>
+      )}
+      {comunicado && !editando && (
+        <div className="flex items-center gap-2 border-t bg-violet-50 px-3 py-1.5" style={{ borderColor: "var(--hairline)" }} role="status">
+          <Megaphone size={14} className="shrink-0 text-violet-700" aria-hidden="true" />
+          <p className="min-w-0 flex-1 truncate text-xs text-violet-900"><b>Comunicado</b> — cada pessoa confirma com “Ciente” e fica registrado quem leu e quando.</p>
+          <button type="button" className="rounded p-1 text-slate-500 hover:bg-violet-100" onClick={() => setComunicado(false)} aria-label="Cancelar comunicado" title="Enviar como mensagem comum"><X size={14} /></button>
         </div>
       )}
       {editando && (
@@ -412,6 +530,30 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
       </form>
 
     </section>
+    <JanelaEncaminhar aberto={!!encaminhando} eu={eu} resumo={encaminhando ? resumoDe(encaminhando) : ""} aoFechar={() => setEncaminhando(null)}
+      aoEncaminhar={async (para) => { const r = await conversaEncaminhar(id, encaminhando.id, para); setEncaminhando(null); setAviso(`Encaminhada para ${r.encaminhadas} ${r.encaminhadas === 1 ? "conversa" : "conversas"}.`); await carregar(); aoMudou?.(); }} />
+    <JanelaCriarTarefa aberto={!!criandoTarefa} mensagem={criandoTarefa} autorNome={criandoTarefa ? (criandoTarefa.autor === eu ? "" : nomeDe(criandoTarefa.autor)) : ""} usuarios={usuarios} eu={eu} aoFechar={() => setCriandoTarefa(null)}
+      aoCriar={async (t) => {
+        const m = criandoTarefa;
+        const participantes = [m.autor].filter((u) => u && u !== eu && u !== t.responsavel);
+        const r = await tarefaCriar({ ...t, participantes });
+        const tarefaId = r?.tarefa?.id || r?.id;
+        setCriandoTarefa(null);
+        if (tarefaId) {
+          try { const e = await conversaEnviar(id, "📋 Criei uma tarefa a partir desta mensagem.", m.id, { tarefa_id: tarefaId }); setMensagens((l) => mesclarMensagens(l, [e.mensagem])); ultimaSeq.current = Math.max(ultimaSeq.current, e.mensagem.seq); aoMudou?.(); }
+          catch { /* a tarefa foi criada mesmo assim */ }
+        }
+        setAviso("Tarefa criada.");
+      }} />
+    <JanelaLembrete aberto={!!lembrando} atual={lembrando ? dados.lembretes?.[lembrando.id] : null} aoFechar={() => setLembrando(null)}
+      aoSalvar={async (quando) => {
+        const r = await conversaLembrete(id, lembrando.id, quando);
+        const mid = lembrando.id;
+        setDados((d) => { const l = { ...(d.lembretes || {}) }; if (r.quando) l[mid] = r.quando; else delete l[mid]; return { ...d, lembretes: l }; });
+        setLembrando(null);
+        setAviso(r.quando ? `Vou te lembrar em ${new Date(r.quando).toLocaleString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}.` : "Lembrete tirado.");
+      }} />
+    <JanelaCientes aberto={!!vendoCientes} mensagem={vendoCientes} cientes={vendoCientes ? dados.cientes?.[vendoCientes.id] : []} membros={dados.membros} nomeDe={(u) => (u === eu ? "Você" : nomeDe(u))} aoFechar={() => setVendoCientes(null)} />
     {painel && (
       <div className="absolute inset-0 z-10 bg-white lg:static lg:inset-auto lg:w-80 lg:shrink-0 lg:border-l" style={{ borderColor: "var(--hairline)" }}>
         <SobreConversa dados={dados} usuarios={usuarios} eu={eu} aoFechar={() => setPainel(false)} aoMudou={async () => { await carregar({ inicial: true }); aoMudou?.(); }} aoSair={() => { setPainel(false); aoSairDoGrupo?.(); }} aoSilenciar={alternarSilencio} />
