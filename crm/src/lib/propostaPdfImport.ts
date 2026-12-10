@@ -33,8 +33,21 @@ function chaveFone(s: string | null | undefined) {
 }
 
 // Atendimentos que vieram do mesmo telefone ou e-mail e ainda não estão ligados a um cliente
-async function buscarLeads(pdf: PropostaPdf): Promise<LeadVinculo[]> {
-  const fone = chaveFone(pdf.cliente.telefone)
+async function buscarLeads(pdf: PropostaPdf, clienteId: string | null): Promise<LeadVinculo[]> {
+  let fone = chaveFone(pdf.cliente.telefone)
+  // Telefone de contador/consultor/síndico costuma atender vários clientes: se o número já é de outro cliente, não liga pelo telefone
+  if (fone) {
+    const fim = fone.slice(-8)
+    const [ct, cl] = await Promise.all([
+      supabase.from('contatos').select('cliente_id,whatsapp,telefone').is('deleted_at', null).or(`whatsapp.ilike.%${fim},telefone.ilike.%${fim}`).limit(50),
+      supabase.from('clientes').select('id,telefone_principal').is('deleted_at', null).ilike('telefone_principal', `%${fim}`).limit(50),
+    ])
+    const outros = new Set([
+      ...((ct.data ?? []) as { cliente_id: string | null; whatsapp: string | null; telefone: string | null }[]).filter(c => chaveFone(c.whatsapp) === fone || chaveFone(c.telefone) === fone).map(c => c.cliente_id),
+      ...((cl.data ?? []) as { id: string; telefone_principal: string | null }[]).filter(c => chaveFone(c.telefone_principal) === fone).map(c => c.id),
+    ].filter(id => id && id !== clienteId))
+    if (outros.size) fone = ''
+  }
   const emails = [...new Set(pdf.contatos.map(c => c.email).filter(Boolean))]
   const filtros = [...(fone ? [`telefone_whatsapp.ilike.%${fone.slice(-8)}`] : []), ...emails.map(e => `email_contato.ilike.${e}`)]
   if (!filtros.length) return []
@@ -81,7 +94,7 @@ export async function planejarImport(pdf: PropostaPdf): Promise<PlanoImport> {
   }
 
   const proposta = ((propostaRes.data ?? []) as Proposta[])[0] ?? null
-  const leads = await buscarLeads(pdf)
+  const leads = await buscarLeads(pdf, cliente?.id ?? null)
   let revisaoMaisNova: number | null = null
   if (proposta) {
     const { data } = await supabase.from('proposta_revisoes').select('versao').eq('proposta_id', proposta.id).order('versao', { ascending: false }).limit(1)
