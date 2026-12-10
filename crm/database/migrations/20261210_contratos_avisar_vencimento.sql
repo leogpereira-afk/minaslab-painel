@@ -1,0 +1,2 @@
+-- Tarefa de renovação 30 dias antes do fim da vigência de contratos recorrentes (rotina diária 08:20).
+-- Ver função public.contratos_avisar_vencimento() e o agendamento cron 'contratos-avisar-vencimento' ('20 11 * * *').
