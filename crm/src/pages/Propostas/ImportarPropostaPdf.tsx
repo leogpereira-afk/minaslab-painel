@@ -94,6 +94,10 @@ export function ImportarPropostaPdf({ open, onClose, onSaved }: { open: boolean;
             <div className="text-xs text-slate-500">Contatos</div>
             <ul className="mt-1 space-y-1 text-sm">{plano.contatos.map(c => <li key={c.email || c.nome}><span className="font-medium">{c.nome}</span> · {c.email || 'sem e-mail'} · <span className="text-slate-500">{c.papeis.join(', ')}</span><Tag novo={!c.existente}>{c.existente ? 'já cadastrado' : 'novo'}</Tag></li>)}</ul>
           </div>}
+          {plano.leads.length > 0 && <div className="mt-4">
+            <div className="text-xs text-slate-500">Atendimentos do mesmo telefone/e-mail que serão ligados a este cliente</div>
+            <ul className="mt-1 space-y-1 text-sm">{plano.leads.map(l => <li key={l.id}><span className="font-medium">{l.nome || 'Sem nome'}</span> · {l.email || l.telefone_whatsapp} <span className="text-slate-500">· {l.status}</span></li>)}</ul>
+          </div>}
         </section>
 
         <section className="rounded-2xl border border-slate-200 p-4">
