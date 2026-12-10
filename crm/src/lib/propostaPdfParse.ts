@@ -15,8 +15,11 @@ export type PontoPdf = {
 export type CustoPdf = { servico: string; especificacao: string; quantidade: number | null; valorUnitario: number | null; valorTotal: number | null }
 export type ContatoPdf = { papel: string; nome: string; email: string }
 export type EnderecoPdf = { logradouro: string; numero: string; complemento: string; bairro: string; cidade: string; uf: string; cep: string }
+export type SolicitantePdf = { razaoSocial: string; documento: string; tipo: 'PJ' | 'PF' | null; telefone: string; enderecoTexto: string }
 export type PropostaPdf = {
   numero: string; revisao: number
+  /** empresa/pessoa que pediu a proposta, quando é diferente do cliente (consultoria, contador...) */
+  solicitante: SolicitantePdf | null
   cliente: { razaoSocial: string; documento: string; tipo: 'PJ' | 'PF' | null; telefone: string; enderecoTexto: string; endereco: EnderecoPdf | null; unidade: string }
   contatos: ContatoPdf[]
   dataProposta: string | null; validade: string | null; pagamento: string; responsavelColeta: string; comercial: string; emailComercial: string
@@ -67,6 +70,28 @@ function toLines(items: PdfItem[]): Line[] {
   return lines
 }
 
+// Lê um bloco "Razão Social/Responsável ... - CNPJ/CPF ... - Telefone", endereço, unidade e e-mails
+function lerBloco(linhas: string[]) {
+  const find = (re: RegExp) => { for (const t of linhas) { const m = t.match(re); if (m) return m } return null }
+  // Pessoa jurídica vem como "Razão Social: ... - CNPJ:"; pessoa física como "Responsável: ... - CPF:"
+  const rs = find(/^(?:Raz[ãa]o Social|Respons[áa]vel|Nome):\s*(.*?)\s*-\s*(CNPJ|CPF):\s*([\d./-]*)\s*-?\s*(?:Telefone:\s*(.*))?$/i)
+  const razaoSocial = semPonto(clean(rs?.[1] ?? find(/^Raz[ãa]o Social:\s*(.*)$/i)?.[1] ?? ''))
+  const contatos: ContatoPdf[] = []
+  let papel = ''
+  for (const t of linhas) {
+    const p = t.match(/^Email (Principal|Nota Fiscal|Resultado):?/i)
+    if (p) { papel = p[1].replace(/^\w/, c => c.toUpperCase()); continue }
+    if (/^Unidade:/i.test(t)) papel = ''
+    // "Responsável: X E-mail: y /" ou "Responsável:X - E-mail: y /"
+    const r = papel && t.match(/^Respons[áa]vel:\s*(.*?)\s*-?\s*E-mail:\s*(.*?)\s*\/?\s*$/i)
+    if (r) contatos.push({ papel, nome: semPonto(clean(r[1])), email: clean(r[2]).replace(/\s*\/\s*$/, '').replace(/^\/$/, '').toLowerCase() })
+  }
+  return {
+    razaoSocial, documento: clean(rs?.[3] ?? ''), tipo: (rs ? (rs[2].toUpperCase() === 'CPF' ? 'PF' : 'PJ') : null) as 'PJ' | 'PF' | null,
+    telefone: clean(rs?.[4] ?? ''), enderecoTexto: clean(find(/^Endere[çc]o:\s*(.*)$/i)?.[1] ?? ''), unidade: clean(find(/^Unidade:\s*(.*)$/i)?.[1] ?? ''), contatos,
+  }
+}
+
 function parseEndereco(txt: string): EnderecoPdf | null {
   // partes vazias aparecem como " - - " (ex.: sem complemento)
   const parts = clean(txt).split(' - ').map(p => clean(p.replace(/^-\s*/, '').replace(/\s*-$/, ''))).filter(Boolean)
@@ -92,7 +117,9 @@ function colunaDe(cx: number, centros: number[]) {
   return best
 }
 
-export function parsePropostaGerenciaLab(items: PdfItem[]): PropostaPdf {
+export function parsePropostaGerenciaLab(itensPdf: PdfItem[]): PropostaPdf {
+  // ligaduras do PDF ("Eﬂuente") viram letras normais
+  const items = itensPdf.map(i => ({ ...i, str: i.str.replace(/[\uFB00-\uFB06]/g, c => c.normalize('NFKC')) }))
   const avisos: string[] = []
   const lines = toLines(items)
   const all = lines.map(l => l.text)
@@ -104,27 +131,22 @@ export function parsePropostaGerenciaLab(items: PdfItem[]): PropostaPdf {
   const [, numero = '', rev = '0'] = numRaw.match(/^(\d{6,}\/\d{4})(?:\.(\d+))?$/) ?? []
   if (!numero) avisos.push('Não encontrei o número da proposta no PDF.')
 
-  // 1. Cliente
-  // Pessoa jurídica vem como "Razão Social: ... - CNPJ:"; pessoa física como "Responsável: ... - CPF:"
-  const rs = find(/(?:Raz[ãa]o Social|Respons[áa]vel|Nome):\s*(.*?)\s*-\s*(CNPJ|CPF):\s*([\d./-]*)\s*-?\s*(?:Telefone:\s*(.*))?$/i)
-  const razaoSocial = semPonto(clean(rs?.[1] ?? find(/Raz[ãa]o Social:\s*(.*)$/i)?.[1] ?? ''))
-  const documento = clean(rs?.[3] ?? '')
-  const tipo = rs ? (rs[2].toUpperCase() === 'CPF' ? 'PF' : 'PJ') : null
-  const telefone = clean(rs?.[4] ?? '')
-  const enderecoTexto = clean(find(/^Endere[çc]o:\s*(.*)$/i)?.[1] ?? '')
-  const unidade = clean(find(/^Unidade:\s*(.*)$/i)?.[1] ?? '')
+  // 1. Cliente e solicitante
+  // Quando quem pede é uma consultoria/contador, o PDF traz "Dados Solicitante" (empresa + pessoas) e depois "Dados do cliente".
+  // A proposta é do cliente; o solicitante é quem conversa com a MinasLab (pode atender várias empresas).
+  const iSol = all.findIndex(t => /^Dados Solicitante$/i.test(t))
+  const iCli = all.findIndex(t => /^Dados do cliente$/i.test(t))
+  const iFim = all.findIndex(t => /^2\.\s*DADOS DA NEGOCIA/i.test(t))
+  const fimBloco = iFim >= 0 ? iFim : all.length
+  const blocoSol = iSol >= 0 ? all.slice(iSol + 1, iCli > iSol ? iCli : fimBloco) : []
+  const blocoCli = iCli >= 0 ? all.slice(iCli + 1, fimBloco) : all.slice(0, fimBloco)
+  const cli = lerBloco(blocoCli)
+  const sol = blocoSol.length ? lerBloco(blocoSol) : null
+  const { razaoSocial, documento, tipo, telefone, enderecoTexto, unidade } = cli
   if (!razaoSocial) avisos.push('Não encontrei a razão social do cliente.')
-
-  // Contatos: blocos "Email Principal / Email Nota Fiscal / Email Resultado" seguidos de linhas "Responsável: X E-mail: y"
-  const contatos: ContatoPdf[] = []
-  let papel = ''
-  for (const t of all) {
-    const p = t.match(/^Email (Principal|Nota Fiscal|Resultado):?/i)
-    if (p) { papel = p[1].replace(/^\w/, c => c.toUpperCase()); continue }
-    if (/^Unidade:/i.test(t) || /^2\.\s/.test(t)) papel = ''
-    const r = papel && t.match(/^Respons[áa]vel:\s*(.*?)\s*E-mail:\s*(.*?)\s*\/?\s*$/i)
-    if (r) contatos.push({ papel, nome: semPonto(clean(r[1])), email: clean(r[2]).replace(/\s*\/\s*$/, '').replace(/^\/$/, '').toLowerCase() })
-  }
+  // contatos (principal, nota fiscal, resultado) ficam no bloco do solicitante quando ele existe
+  const contatos: ContatoPdf[] = sol && sol.contatos.length ? sol.contatos : cli.contatos
+  const solicitante = sol && sol.razaoSocial ? { razaoSocial: sol.razaoSocial, documento: sol.documento, tipo: sol.tipo, telefone: sol.telefone, enderecoTexto: sol.enderecoTexto } : null
 
   // 2. Negociação
   const dataProposta = dataBR(find(/Data da Proposta Comercial:\s*(\d{2}\/\d{2}\/\d{4})/i)?.[1])
@@ -176,6 +198,7 @@ export function parsePropostaGerenciaLab(items: PdfItem[]): PropostaPdf {
 
   return {
     numero, revisao: Number(rev) || 0,
+    solicitante,
     cliente: { razaoSocial, documento, tipo, telefone, enderecoTexto, endereco: enderecoTexto ? parseEndereco(enderecoTexto) : null, unidade: /n[ãa]o consta/i.test(unidade) ? '' : unidade },
     contatos, dataProposta, validade, pagamento, responsavelColeta, comercial, emailComercial, total, pontos, custos, avisos,
   }

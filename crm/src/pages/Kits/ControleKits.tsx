@@ -10,6 +10,7 @@ import { Modal } from '../../components/ui/Modal'
 import { Badge, Button, Card, CardBody, FieldLabel, Input, Select } from '../../components/ui/DesignSystem'
 import { InlineAlert, TableEmpty, TableFooter, TableLoading } from '../../components/ui/DataDisplay'
 import { supabase } from '../../services/supabase'
+import { contatosDoCliente } from '../../lib/contatosDoCliente'
 import { useAuth } from '../../hooks/useAuth'
 
 type Status = 'AGUARDANDO_RETIRADA' | 'COM_CLIENTE' | 'DEVOLVIDO' | 'DEVOLVIDO_COM_FALTA' | 'CANCELADO'
@@ -414,7 +415,7 @@ function FormEnvio({ form, setForm, catalogo, pessoas, salvando, onSubmit }: { f
   }, [busca, form.cliente_id])
   useEffect(() => {
     if (!form.cliente_id) { setContatos([]); return }
-    void supabase.from('contatos').select('id,nome,whatsapp_e164,telefone_e164').eq('cliente_id', form.cliente_id).is('deleted_at', null).order('principal', { ascending: false }).then(({ data }) => setContatos((data ?? []) as Contato[]))
+    void contatosDoCliente<Contato>(form.cliente_id, 'id,nome,whatsapp_e164,telefone_e164').then(setContatos)
   }, [form.cliente_id])
   const ativos = catalogo.filter((c) => c.ativo)
   const linha = (i: number, patch: Partial<Linha>) => setForm({ ...form, linhas: form.linhas.map((l, j) => (j === i ? { ...l, ...patch } : l)) })
