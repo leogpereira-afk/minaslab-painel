@@ -44,7 +44,8 @@ export const NIVEIS = [
   N("lab-aux", {
     cbo: "8181-10",
     salario: { min: 1621, max: 1800 },
-    cargo: "Auxiliar de Laboratório", funcao: "Auxiliar de Laboratório", pcmso: "Auxiliar de Laboratório", grupo: "coleta", novo: true, tempoMinimo: 6,
+    cargo: "Auxiliar de Laboratório", funcao: "Auxiliar de Laboratório", pcmso: "Auxiliar de Laboratório", grupo: "laboratorio", novo: true, tempoMinimo: 6,
+    alerta: "O PCMSO 2026 lista o Auxiliar de Laboratório junto com o Técnico de Amostragem, no setor Coleta. A função é do laboratório: peça à clínica para corrigir o enquadramento no próximo PCMSO.",
     escopo: "Prepara vidrarias, soluções, meios e materiais; apoia os ensaios sob supervisão e organiza o laboratório. Não libera resultado.",
     requisitos: ["Ensino médio completo; desejável curso técnico em química, biologia ou farmácia em andamento", "Boas práticas de laboratório (POP-LAB-044) e armazenamento (PG 011)"],
     treinamentos: ["integracao", "qualidade-5s", "pg011-armazenamento"],
