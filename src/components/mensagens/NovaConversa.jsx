@@ -45,6 +45,18 @@ export default function NovaConversa({ usuarios, eu, inicial = "pessoa", aoFecha
             <input autoFocus className="input h-10 min-h-0 pl-9 text-sm" placeholder="Pesquisar pessoa" aria-label="Pesquisar pessoa" value={busca} onChange={(e) => setBusca(e.target.value)} />
           </div>
           <ul className="max-h-72 overflow-auto">
+            {/* Conversa comigo mesmo: anotações, lembretes e arquivos só meus (como o "Você" do WhatsApp). */}
+            {!busca.trim() && eu && (
+              <li className="mb-1 border-b pb-1" style={{ borderColor: "var(--hairline)" }}>
+                <button type="button" disabled={ocupado} onClick={() => comPessoa(eu)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-slate-50 disabled:opacity-60">
+                  <Avatar usuario={eu} nome={usuarios.find((u) => u.usuario === eu)?.nome || "Eu"} tamanho={34} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-slate-800">{usuarios.find((u) => u.usuario === eu)?.nome || "Eu"} (você)</span>
+                    <span className="block truncate text-xs text-slate-500">Anotações, lembretes e arquivos só seus</span>
+                  </span>
+                </button>
+              </li>
+            )}
             {lista.length === 0 && <li className="px-2 py-4 text-center text-sm text-slate-500">Ninguém encontrado.</li>}
             {lista.map((u) => (
               <li key={u.usuario}>
