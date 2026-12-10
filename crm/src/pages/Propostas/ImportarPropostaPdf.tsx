@@ -90,8 +90,13 @@ export function ImportarPropostaPdf({ open, onClose, onSaved }: { open: boolean;
             <Campo label="Telefone">{pdf.cliente.telefone}</Campo>
             <div className="sm:col-span-3"><Campo label={`Endereço${plano.cliente && plano.clienteTemEndereco ? ' (o CRM já tem endereço; não será alterado)' : ''}`}>{pdf.cliente.enderecoTexto}</Campo></div>
           </div>
+          {pdf.solicitante && <div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
+            <div className="text-xs font-semibold text-indigo-800">Solicitante (quem pediu a proposta)</div>
+            <div className="mt-1 text-sm text-slate-800"><span className="font-medium">{pdf.solicitante.razaoSocial}</span>{pdf.solicitante.documento && <> · {pdf.solicitante.documento}</>}{pdf.solicitante.telefone && <> · {pdf.solicitante.telefone}</>}</div>
+            <div className="mt-1 text-xs text-indigo-700">A proposta fica no nome do cliente acima. O solicitante pode atender várias empresas: a pessoa dele é ligada a este cliente sem duplicar o contato, e a empresa de cada atendimento é escolhida em Atendimentos.</div>
+          </div>}
           {plano.contatos.length > 0 && <div className="mt-4">
-            <div className="text-xs text-slate-500">Contatos</div>
+            <div className="text-xs text-slate-500">{pdf.solicitante ? 'Contatos do solicitante' : 'Contatos'}</div>
             <ul className="mt-1 space-y-1 text-sm">{plano.contatos.map(c => <li key={c.email || c.nome}><span className="font-medium">{c.nome}</span> · {c.email || 'sem e-mail'} · <span className="text-slate-500">{c.papeis.join(', ')}</span><Tag novo={!c.existente}>{c.existente ? 'já cadastrado' : 'novo'}</Tag></li>)}</ul>
           </div>}
           {plano.leads.length > 0 && <div className="mt-4">

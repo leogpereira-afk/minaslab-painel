@@ -34,6 +34,9 @@ function chaveFone(s: string | null | undefined) {
 
 // Atendimentos que vieram do mesmo telefone ou e-mail e ainda não estão ligados a um cliente
 async function buscarLeads(pdf: PropostaPdf, clienteId: string | null): Promise<LeadVinculo[]> {
+  // Com solicitante (consultoria/contador) o telefone e o e-mail são dele, que atende várias empresas:
+  // a empresa de cada atendimento é escolhida em Atendimentos.
+  if (pdf.solicitante) return []
   let fone = chaveFone(pdf.cliente.telefone)
   // Telefone de contador/consultor/síndico costuma atender vários clientes: se o número já é de outro cliente, não liga pelo telefone
   if (fone) {
@@ -74,7 +77,7 @@ export async function planejarImport(pdf: PropostaPdf): Promise<PlanoImport> {
   }
 
   const [contatosRes, enderecosRes, propostaRes, profilesRes, labsRes, gruposRes] = await Promise.all([
-    cliente ? supabase.from('contatos').select('email,nome').eq('cliente_id', cliente.id).is('deleted_at', null) : Promise.resolve({ data: [] as { email: string | null; nome: string | null }[] }),
+    cliente ? supabase.from('contato_empresas').select('contatos!inner(email,nome,deleted_at)').eq('cliente_id', cliente.id).then(r => ({ data: ((r.data ?? []) as unknown as { contatos: { email: string | null; nome: string | null; deleted_at: string | null } }[]).map(x => x.contatos).filter(c => !c.deleted_at) })) : Promise.resolve({ data: [] as { email: string | null; nome: string | null }[] }),
     cliente ? supabase.from('enderecos').select('id', { count: 'exact', head: true }).eq('cliente_id', cliente.id).is('deleted_at', null) : Promise.resolve({ count: 0 }),
     pdf.numero ? supabase.from('propostas').select('id,numero_proposta,status,valor,cliente_id,data_envio,observacoes').is('deleted_at', null).eq('numero_proposta', pdf.numero).order('created_at').limit(1) : Promise.resolve({ data: [] as Proposta[] }),
     supabase.from('profiles').select('id,nome').eq('ativo', true),
@@ -159,7 +162,7 @@ export async function gravarImport(pdf: PropostaPdf, plano: PlanoImport, userId:
     const { data } = await ok(supabase.from('clientes').insert({
       razao_social: pdf.cliente.razaoSocial, nome_fantasia: pdf.cliente.razaoSocial,
       cpf_cnpj_original: pdf.cliente.documento || null, tipo_pessoa: pdf.cliente.tipo,
-      telefone_principal: pdf.cliente.telefone || null, email_principal: principal?.email || null,
+      telefone_principal: pdf.cliente.telefone || null, email_principal: pdf.solicitante ? null : principal?.email || null,
       origem: 'GerenciaLab', status_comercial: 'PROSPECT', responsavel_comercial_id: comercialId, created_by: userId,
     }).select('id').single(), 'Cadastro do cliente')
     clienteId = (data as { id: string }).id
@@ -168,7 +171,7 @@ export async function gravarImport(pdf: PropostaPdf, plano: PlanoImport, userId:
     const c = plano.cliente!
     const patch: Record<string, unknown> = {}
     if (!c.telefone_principal && pdf.cliente.telefone) patch.telefone_principal = pdf.cliente.telefone
-    if (!c.email_principal && principal?.email) patch.email_principal = principal.email
+    if (!c.email_principal && principal?.email && !pdf.solicitante) patch.email_principal = principal.email
     if (!c.cpf_cnpj_original && pdf.cliente.documento) patch.cpf_cnpj_original = pdf.cliente.documento
     if (Object.keys(patch).length) {
       await ok(supabase.from('clientes').update({ ...patch, updated_by: userId, updated_at: agora() }).eq('id', clienteId), 'Atualização do cliente')
@@ -188,7 +191,8 @@ export async function gravarImport(pdf: PropostaPdf, plano: PlanoImport, userId:
     if (!c.nome) continue
     const papel = c.papeis.map(p => PAPEL[p] ?? p).join(' / ')
     // sem e-mail, o contato é achado pelo telefone (no caso do próprio cliente pessoa física, o telefone do cadastro)
-    const telefone = !c.email && (pdf.cliente.tipo === 'PF' || norm(c.nome) === norm(pdf.cliente.razaoSocial)) ? pdf.cliente.telefone || null : null
+    // com solicitante, o telefone do bloco do solicitante é o dessa pessoa: acha o mesmo contato já usado em outras empresas
+    const telefone = pdf.solicitante ? pdf.solicitante.telefone || null : !c.email && (pdf.cliente.tipo === 'PF' || norm(c.nome) === norm(pdf.cliente.razaoSocial)) ? pdf.cliente.telefone || null : null
     const { data } = await ok(supabase.rpc('crm_link_or_create_contact', { p_cliente_id: clienteId, p_nome: c.nome, p_telefone: telefone, p_email: c.email || null, p_funcao_papel: papel, p_principal: c === principal }), `Contato ${c.nome}`)
     if (c === principal) solicitanteId = data as string
     if (c.email) contatoPorEmail.set(c.email, data as string)
@@ -206,11 +210,13 @@ export async function gravarImport(pdf: PropostaPdf, plano: PlanoImport, userId:
   if (vinculados) resumo.push(`${vinculados} atendimento(s) do mesmo telefone/e-mail ligado(s) ao cliente.`)
 
   // 3) Proposta (mesma numeração do GerenciaLab, sem o ".revisão")
-  const obs = `Pagamento: ${pdf.pagamento || '—'}. Coleta: ${pdf.responsavelColeta || '—'}. Importada do PDF do GerenciaLab (revisão ${pdf.revisao}).`
+  const sol = pdf.solicitante
+  const nomeSolicitante = principal?.nome ? (sol ? `${principal.nome} (${sol.razaoSocial})` : principal.nome) : sol?.razaoSocial || null
+  const obs = `${sol ? `Solicitante: ${sol.razaoSocial}${sol.documento ? ` (${sol.documento})` : ''}. ` : ''}Pagamento: ${pdf.pagamento || '—'}. Coleta: ${pdf.responsavelColeta || '—'}. Importada do PDF do GerenciaLab (revisão ${pdf.revisao}).`
   const comum = {
     cliente_id: clienteId, valor: pdf.total, validade: pdf.validade, responsavel_comercial_id: comercialId,
     periodicidade_proposta: periodicidade(pdf), logistica_coleta: logistica(pdf),
-    solicitante_contato_id: solicitanteId, solicitante_snapshot_nome: principal?.nome || null, solicitante_snapshot_email: principal?.email || null,
+    solicitante_contato_id: solicitanteId, solicitante_snapshot_nome: nomeSolicitante, solicitante_snapshot_email: principal?.email || null, solicitante_snapshot_telefone: sol?.telefone || null,
     updated_by: userId, updated_at: agora(),
   }
   let propostaId: string
@@ -264,7 +270,7 @@ export async function gravarImport(pdf: PropostaPdf, plano: PlanoImport, userId:
   const rev = {
     proposta_id: propostaId, numero_proposta: pdf.numero, versao: pdf.revisao, status: 'ENVIADA', status_gerencialab: null,
     responsavel_id: comercialId, responsavel_nome: pdf.comercial || null, cliente_documento: pdf.cliente.documento || null, cliente_nome: pdf.cliente.razaoSocial || null,
-    solicitante: principal?.nome || null, valor: pdf.total, data_criacao: pdf.dataProposta, data_validade: pdf.validade,
+    solicitante: nomeSolicitante, valor: pdf.total, data_criacao: pdf.dataProposta, data_validade: pdf.validade,
     grupos: plano.grupos.map(g => g.nome), atual: true, source_system: 'PDF_GERENCIALAB', created_by: userId,
   }
   const { data: revs } = await ok(supabase.from('proposta_revisoes').select('id').eq('proposta_id', propostaId).eq('versao', pdf.revisao).limit(1), 'Revisões')

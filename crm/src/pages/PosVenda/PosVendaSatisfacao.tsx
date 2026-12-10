@@ -10,6 +10,7 @@ import { PeriodSelect } from '../../components/ui/PeriodFilter'
 import { ALL_PERIOD, MONTHS, inPeriod, periodLabel, yearMonthOf, yearsFrom, type PeriodFilter } from '../../lib/period'
 import { useAuth } from '../../hooks/useAuth'
 import { supabase } from '../../services/supabase'
+import { contatosDoCliente } from '../../lib/contatosDoCliente'
 import { SearchSelect } from '../../components/ui/SearchSelect'
 
 type Client = { id: string; razao_social: string | null; nome_fantasia: string | null }
@@ -236,7 +237,7 @@ function EnviarModal({ clients, oss, contratos, profileId, onClose, onSaved }: {
   const osCliente = oss.filter(o => o.cliente_id === clienteId).slice(0, 40)
   const ctCliente = contratos.filter(k => k.cliente_id === clienteId)
   const contato = contatos.find(c => c.id === contatoId)
-  useEffect(() => { setOsId(''); setContratoId(''); setContatoId(''); setLink(''); setContatos([]); if (!clienteId) return; void supabase.from('contatos').select('id,cliente_id,nome,email,whatsapp_e164,telefone_e164').eq('cliente_id', clienteId).is('deleted_at', null).order('nome').then(({ data }) => setContatos((data ?? []) as Contato[])) }, [clienteId])
+  useEffect(() => { setOsId(''); setContratoId(''); setContatoId(''); setLink(''); setContatos([]); if (!clienteId) return; void contatosDoCliente<Contato>(clienteId, 'id,cliente_id,nome,email,whatsapp_e164,telefone_e164').then(setContatos) }, [clienteId])
   useEffect(() => { setLink('') }, [osId, contratoId, contatoId])
   function escolher(v: string) { setBusca(v); const c = clients.find(x => label(x).toLowerCase() === v.trim().toLowerCase()); setClienteId(c?.id || '') }
   async function gerar(canal: 'LINK' | 'WHATSAPP' | 'EMAIL') {
