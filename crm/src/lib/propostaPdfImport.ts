@@ -17,10 +17,33 @@ export type PlanoImport = {
   labsFaltando: string[]
   grupos: { id: string; nome: string }[]
   gruposFaltando: string[]
+  /** atendimentos (leads) do mesmo telefone/e-mail ainda sem cliente, que serão vinculados */
+  leads: LeadVinculo[]
 }
+export type LeadVinculo = { id: string; nome: string | null; telefone_whatsapp: string | null; email_contato: string | null; status: string | null; email: string | null }
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
 const digitos = (s: string) => s.replace(/\D/g, '')
+// Telefone comparável: DDD + 8 últimos dígitos (aceita com/sem +55 e com/sem o 9 da frente)
+function chaveFone(s: string | null | undefined) {
+  let d = digitos(s ?? '')
+  if (d.length >= 12 && d.startsWith('55')) d = d.slice(2)
+  if (d.length < 10) return ''
+  return d.slice(0, 2) + d.slice(-8)
+}
+
+// Atendimentos que vieram do mesmo telefone ou e-mail e ainda não estão ligados a um cliente
+async function buscarLeads(pdf: PropostaPdf): Promise<LeadVinculo[]> {
+  const fone = chaveFone(pdf.cliente.telefone)
+  const emails = [...new Set(pdf.contatos.map(c => c.email).filter(Boolean))]
+  const filtros = [...(fone ? [`telefone_whatsapp.ilike.%${fone.slice(-8)}`] : []), ...emails.map(e => `email_contato.ilike.${e}`)]
+  if (!filtros.length) return []
+  const { data } = await supabase.from('leads').select('id,nome,telefone_whatsapp,email_contato,status').is('deleted_at', null).is('cliente_convertido_id', null).or(filtros.join(',')).limit(50)
+  return ((data ?? []) as Omit<LeadVinculo, 'email'>[])
+    .map(l => ({ ...l, email: l.email_contato && emails.includes(l.email_contato.toLowerCase()) ? l.email_contato.toLowerCase() : null }))
+    .filter(l => l.email || (fone && chaveFone(l.telefone_whatsapp) === fone))
+}
+
 const PAPEL: Record<string, string> = { Principal: 'Solicitante', 'Nota Fiscal': 'Nota fiscal', Resultado: 'Resultado' }
 
 export async function planejarImport(pdf: PropostaPdf): Promise<PlanoImport> {
@@ -58,6 +81,7 @@ export async function planejarImport(pdf: PropostaPdf): Promise<PlanoImport> {
   }
 
   const proposta = ((propostaRes.data ?? []) as Proposta[])[0] ?? null
+  const leads = await buscarLeads(pdf)
   let revisaoMaisNova: number | null = null
   if (proposta) {
     const { data } = await supabase.from('proposta_revisoes').select('versao').eq('proposta_id', proposta.id).order('versao', { ascending: false }).limit(1)
@@ -85,7 +109,7 @@ export async function planejarImport(pdf: PropostaPdf): Promise<PlanoImport> {
 
   return {
     cliente, clienteTemEndereco: ((enderecosRes as { count: number | null }).count ?? 0) > 0,
-    contatos: [...porEmail.values()], proposta, revisaoMaisNova, comercial, labs, labsFaltando, grupos, gruposFaltando,
+    contatos: [...porEmail.values()], proposta, revisaoMaisNova, comercial, labs, labsFaltando, grupos, gruposFaltando, leads,
   }
 }
 
@@ -146,6 +170,7 @@ export async function gravarImport(pdf: PropostaPdf, plano: PlanoImport, userId:
 
   // 2) Contatos
   let solicitanteId: string | null = null
+  const contatoPorEmail = new Map<string, string>()
   for (const c of plano.contatos) {
     if (!c.nome) continue
     const papel = c.papeis.map(p => PAPEL[p] ?? p).join(' / ')
@@ -153,8 +178,19 @@ export async function gravarImport(pdf: PropostaPdf, plano: PlanoImport, userId:
     const telefone = !c.email && (pdf.cliente.tipo === 'PF' || norm(c.nome) === norm(pdf.cliente.razaoSocial)) ? pdf.cliente.telefone || null : null
     const { data } = await ok(supabase.rpc('crm_link_or_create_contact', { p_cliente_id: clienteId, p_nome: c.nome, p_telefone: telefone, p_email: c.email || null, p_funcao_papel: papel, p_principal: c === principal }), `Contato ${c.nome}`)
     if (c === principal) solicitanteId = data as string
+    if (c.email) contatoPorEmail.set(c.email, data as string)
     if (!c.existente) resumo.push(`Contato ${c.nome} (${papel}) cadastrado.`)
   }
+
+  // Atendimentos do mesmo telefone/e-mail passam a aparecer ligados ao cliente e ao contato
+  let vinculados = 0
+  for (const l of plano.leads) {
+    const contatoId = (l.email && contatoPorEmail.get(l.email)) || solicitanteId
+    const nome = l.nome || (l.email ? plano.contatos.find(c => c.email === l.email)?.nome : principal?.nome) || null
+    const { data } = await supabase.from('leads').update({ cliente_convertido_id: clienteId, contato_convertido_id: contatoId, nome, updated_by: userId, updated_at: agora() }).eq('id', l.id).is('cliente_convertido_id', null).select('id')
+    vinculados += data?.length ?? 0
+  }
+  if (vinculados) resumo.push(`${vinculados} atendimento(s) do mesmo telefone/e-mail ligado(s) ao cliente.`)
 
   // 3) Proposta (mesma numeração do GerenciaLab, sem o ".revisão")
   const obs = `Pagamento: ${pdf.pagamento || '—'}. Coleta: ${pdf.responsavelColeta || '—'}. Importada do PDF do GerenciaLab (revisão ${pdf.revisao}).`
