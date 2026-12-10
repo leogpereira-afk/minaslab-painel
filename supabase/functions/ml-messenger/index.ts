@@ -164,7 +164,7 @@ async function listarConversas(c: Ctx) {
     if (v.ultima_msg_autor) nomes[v.ultima_msg_autor] = nomeDe(c, v.ultima_msg_autor);
     const meu = meuPor.get(v.id);
     return {
-      id: v.id, tipo: v.tipo, titulo: v.tipo === "grupo" ? v.nome : nomeDe(c, outro), outro, foto: v.foto ?? null, membros: ms.map((m: any) => m.usuario),
+      id: v.id, tipo: v.tipo, titulo: v.tipo === "grupo" ? v.nome : outro === c.eu ? `${nomeDe(c, c.eu)} (você)` : nomeDe(c, outro), outro, foto: v.foto ?? null, membros: ms.map((m: any) => m.usuario),
       ultima: v.ultima_msg_em ? { texto: v.ultima_msg_texto, autor: v.ultima_msg_autor, em: v.ultima_msg_em } : null,
       naoLidas: naoLidasPor.get(v.id) ?? 0, silenciado: !!meu?.silenciado, criadoEm: v.criado_em,
     };
@@ -193,14 +193,16 @@ async function usuarios(c: Ctx) {
 
 async function abrirDireta(c: Ctx, b: any) {
   const com = txt(b.com);
-  if (!com || com === c.eu) erro(400, "Escolha outra pessoa para conversar.");
+  if (!com) erro(400, "Escolha com quem conversar.");
   exigirUsuarios(c, [com]);
+  // Conversa comigo mesmo (como o "Você" do WhatsApp): chave "eu|eu", um membro só.
   const chave = [c.eu, com].sort().join("|");
+  const pessoas = [...new Set([c.eu, com])];
   const { data: existente, error } = await sb.from("ml_conversas").select("id,apagada").eq("chave_direta", chave).maybeSingle();
   if (error) throw error;
   if (existente) {
     if (existente.apagada) await sb.from("ml_conversas").update({ apagada: false }).eq("id", existente.id);
-    for (const usuario of [c.eu, com]) {
+    for (const usuario of pessoas) {
       const { error: e2 } = await sb.from("ml_conversa_membros").upsert({ conversa_id: existente.id, usuario, papel: "membro", saiu_em: null }, { onConflict: "conversa_id,usuario" });
       if (e2) throw e2;
     }
@@ -208,7 +210,7 @@ async function abrirDireta(c: Ctx, b: any) {
   }
   const { data: nova, error: e3 } = await sb.from("ml_conversas").insert({ tipo: "direta", chave_direta: chave, criador: c.eu }).select("id").single();
   if (e3) throw e3;
-  const { error: e4 } = await sb.from("ml_conversa_membros").insert([{ conversa_id: nova.id, usuario: c.eu }, { conversa_id: nova.id, usuario: com }]);
+  const { error: e4 } = await sb.from("ml_conversa_membros").insert(pessoas.map((usuario) => ({ conversa_id: nova.id, usuario })));
   if (e4) throw e4;
   return { ok: true, id: nova.id };
 }
@@ -287,7 +289,7 @@ async function obter(c: Ctx, b: any) {
   const citadas = await citacoes([...mensagens, ...alteradas]);
   for (const o of citadas.values()) if (o.autor) nomes[o.autor] = nomeDe(c, o.autor);
   return {
-    conversa: { id: a.conv.id, tipo: a.conv.tipo, titulo: a.conv.tipo === "grupo" ? a.conv.nome : nomeDe(c, outro as string), nome: a.conv.nome, outro, criador: a.conv.criador, foto: a.conv.foto ?? null, descricao: a.conv.descricao ?? "", criadoEm: a.conv.criado_em, silenciado: !!a.meu.silenciado },
+    conversa: { id: a.conv.id, tipo: a.conv.tipo, titulo: a.conv.tipo === "grupo" ? a.conv.nome : outro === c.eu ? `${nomeDe(c, c.eu)} (você)` : nomeDe(c, outro as string), nome: a.conv.nome, outro, criador: a.conv.criador, foto: a.conv.foto ?? null, descricao: a.conv.descricao ?? "", criadoEm: a.conv.criado_em, silenciado: !!a.meu.silenciado },
     membros: a.membros.map((m: any) => ({ usuario: m.usuario, papel: m.papel, lidoAte: m.usuario === c.eu ? lidoAte : Number(m.lido_ate) })),
     mensagens: mensagens.map((m) => mensagemDe(m, citadas)),
     // Editadas ou apagadas desde a última consulta (quem está com a conversa aberta recebe sem reabrir).
