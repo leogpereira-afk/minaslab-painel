@@ -25,6 +25,17 @@ cada entrada). Regras em `src/lib/laboratorioEntradas.js`; leitura da planilha
 antiga em `src/lib/laboratorioImportacao.js` (botão "Importar planilha", só
 direção, só insere o que ainda não existe).
 
+**Ficha de Coleta (PDF)** — na Nova entrada, o Administrativo anexa a Ficha de
+Coleta da OS (GerenciaLab) e o formulário se preenche: OS, amostras (código
+`AM00004426/2026`), recebimento, tipo e os **parâmetros de cada amostra**, com o
+índice do laboratório (1–3 interno, 4–7 externo). Leitor em
+`src/lib/fichaColeta.js` (o mesmo do CRM, `crm/src/lib/osPdfParse.ts`), testado
+com uma ficha real de dados trocados (`src/lib/fixtures/`). O campo "Nº da(s)
+amostra(s)" virou lista (`amostrasLista`): digita `4426/2026`, `4426` ou o código
+inteiro e clica em Adicionar. Entradas antigas continuam com o texto e só ganham
+a lista quando alguém mexe no campo. É a base da fila "Amostras a analisar" da
+Microbiologia.
+
 ## Rodar local
 
 ```

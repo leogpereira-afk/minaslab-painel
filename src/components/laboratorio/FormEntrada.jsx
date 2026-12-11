@@ -5,12 +5,19 @@
 // "03/06/2026 10;00"), nomes e tipos são botões de marcar (nada de
 // "LUCAS, JOSE ROBERTO" vs "JOSE ROBERTO, LUCAS") e "Agora" carimba o
 // instante numa batida só.
+//
+// Ficha de Coleta: o Administrativo anexa o PDF da OS (GerenciaLab) e o
+// formulário se preenche — OS, amostras com os parâmetros de cada uma,
+// recebimento e tipo. Nada é gravado antes de "Gravar entrada".
 
 import { useState } from "react";
-import { Clock, Plus, AlertTriangle, Lock } from "lucide-react";
+import { Clock, Plus, AlertTriangle, Lock, FileUp, CheckCircle2 } from "lucide-react";
 import { Modal } from "../ui.jsx";
 import { lerDataColada } from "../../lib/laboratorioImportacao.js";
-import { agoraLocal, contarAmostras, prazoDescarte, dataHora, TIPOS_ANALISE, ORIGENS, validar, corTipo, corOrigem, formatarOS, FINALIZACAO, AREAS_FINAL, situacaoArea, finalizacaoGeral } from "../../lib/laboratorioEntradas.js";
+import CampoAmostras from "./CampoAmostras.jsx";
+import { lerItensPdf } from "../../lib/pdfItens.js";
+import { parseFichaColeta, paraEntrada, mesclarAmostras, textoDasAmostras } from "../../lib/fichaColeta.js";
+import { amostrasDaEntrada, agoraLocal, prazoDescarte, dataHora, TIPOS_ANALISE, ORIGENS, validar, corTipo, corOrigem, formatarOS, FINALIZACAO, AREAS_FINAL, situacaoArea, finalizacaoGeral } from "../../lib/laboratorioEntradas.js";
 
 function Marcar({ opcoes, valor = [], onChange, permitirNovo, desabilitado, cor, rotulo = (x) => x, dica }) {
   const [novo, setNovo] = useState("");
@@ -116,6 +123,67 @@ const Secao = ({ titulo, setor, bloqueado, children }) => (
   </fieldset>
 );
 
+// Botão "Ler ficha de coleta (PDF)" + resumo do que foi lido.
+function LerFicha({ f, setF, novo }) {
+  const [lendo, setLendo] = useState(false);
+  const [res, setRes] = useState(null);
+  const ler = async (ev) => {
+    const arquivo = ev.target.files?.[0];
+    ev.target.value = "";
+    if (!arquivo) return;
+    setLendo(true); setRes(null);
+    try {
+      const ficha = parseFichaColeta(await lerItensPdf(arquivo));
+      if (!ficha.numeroOs && !ficha.amostras.length) throw new Error("Este PDF não parece uma Ficha de Coleta do GerenciaLab.");
+      const d = paraEntrada(ficha, { arquivo: arquivo.name });
+      const osAtual = String(f.os || "").trim().toUpperCase();
+      if (!novo && osAtual && d.os && osAtual !== d.os.toUpperCase()) throw new Error(`A ficha é da ${d.os}, e esta entrada é da ${f.os}. Nada foi preenchido.`);
+      setF((x) => {
+        const lista = mesclarAmostras(amostrasDaEntrada(x), d.amostrasLista);
+        return {
+          ...x,
+          os: d.os || x.os,
+          amostrasLista: lista,
+          amostras: textoDasAmostras(lista),
+          recebidoEm: x.recebidoEm || d.recebidoEm || "",
+          recebidoPor: [...new Set([...(x.recebidoPor || []), ...(d.recebidoPor || [])])],
+          tipos: [...new Set([...(x.tipos || []), ...(d.tipos || [])])],
+          fichaColeta: d.fichaColeta,
+        };
+      });
+      const params = d.amostrasLista.flatMap((a) => a.parametros);
+      const internos = params.filter((p) => p.interno).length, externos = params.filter((p) => p.interno === false).length;
+      setRes({
+        ok: true,
+        texto: `Ficha da ${d.os} lida: ${d.amostrasLista.length} amostra(s), ${params.length} parâmetro(s) (${internos} interno(s), ${externos} externo(s)).`
+          + `${d.fichaColeta.cliente ? ` Cliente: ${d.fichaColeta.cliente}.` : ""}${d.fichaColeta.temperatura ? ` Temperatura no recebimento: ${d.fichaColeta.temperatura}.` : ""} Confira e grave.`,
+        avisos: ficha.avisos,
+      });
+    } catch (e) {
+      setRes({ ok: false, texto: e.message || "Não consegui ler o PDF." });
+    } finally {
+      setLendo(false);
+    }
+  };
+  return (
+    <div className="sm:col-span-2 space-y-2">
+      <label className={`btn-outline inline-flex cursor-pointer items-center gap-1.5 text-xs ${lendo ? "pointer-events-none opacity-60" : ""}`}>
+        <FileUp size={14} aria-hidden="true" />{lendo ? "Lendo a ficha…" : "Ler ficha de coleta (PDF)"}
+        <input type="file" accept="application/pdf,.pdf" className="sr-only" onChange={ler} disabled={lendo} />
+      </label>
+      {f.fichaColeta?.arquivo && !res && (
+        <p className="text-[11px] text-slate-500">Preenchida pela ficha {f.fichaColeta.arquivo}{f.fichaColeta.lidaPor ? ` (lida por ${f.fichaColeta.lidaPor})` : ""}.</p>
+      )}
+      {res && (
+        <div role="status" className={`flex gap-2 rounded-xl border p-3 text-xs ${res.ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-800"}`}>
+          {res.ok ? <CheckCircle2 size={14} className="shrink-0" aria-hidden="true" /> : <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />}
+          <span>{res.texto}{res.avisos?.length ? ` Atenção: ${res.avisos.join(" ")}` : ""}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function FormEntrada({ aberto, entrada, lista, opcoesRecebimento, opcoesRetirada, opcoesRetiradaProvedor, pessoas, podeAdm, podeLab, salvando, aoFechar, aoSalvar, aoExcluir }) {
   const [f, setF] = useState(entrada);
   const [tentou, setTentou] = useState(false);
@@ -159,11 +227,16 @@ export default function FormEntrada({ aberto, entrada, lista, opcoesRecebimento,
           </div>
         )}
         <Secao titulo="Recebimento" setor="administrativo" bloqueado={dl}>
+          {!dl && <LerFicha f={f} setF={setF} novo={!entrada.id} />}
           <label className="block"><span className="label">Nº da OS *</span>
             <input className="input h-10 py-1.5 disabled:bg-slate-100 disabled:text-slate-500" value={f.os} disabled={dl} placeholder="Ex.: 1541 → OS001541/2026" onChange={(e) => set("os")(e.target.value)} onBlur={(e) => { const r = formatarOS(e.target.value, f.recebidoEm ? Number(f.recebidoEm.slice(0, 4)) : new Date().getFullYear()); if (r.os) set("os")(r.os); }} autoFocus={!entrada.id} /></label>
-          <label className="block"><span className="label">Nº da(s) amostra(s) {f.amostras ? <span className="font-normal text-slate-400">· {contarAmostras(f.amostras)} amostra(s)</span> : null}</span>
-            <input className="input h-10 py-1.5 disabled:bg-slate-100 disabled:text-slate-500" value={f.amostras} disabled={dl} placeholder="Ex.: 4426/4427-2026" onChange={(e) => set("amostras")(e.target.value)} /></label>
           <CampoData rotulo="Data e hora do recebimento *" valor={f.recebidoEm} onChange={set("recebidoEm")} desabilitado={dl} />
+          <CampoAmostras lista={amostrasDaEntrada(f)} textoAntigo={f.amostras} desabilitado={dl}
+            ano={f.recebidoEm ? Number(f.recebidoEm.slice(0, 4)) : new Date().getFullYear()}
+            onChange={(lista) => setF((x) => ({ ...x, amostrasLista: lista, amostras: textoDasAmostras(lista) }))} />
+          {f.amostras && !f.amostrasLista?.length && !amostrasDaEntrada(f).length && (
+            <p className="sm:col-span-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Texto antigo do campo: <b>{f.amostras}</b> — não deu para separar as amostras. Adicione uma a uma.</p>
+          )}
           <SimNao rotulo="Possui parâmetro imediato?" valor={!!f.parametroImediato} onChange={set("parametroImediato")} desabilitado={dl} />
           <div className="sm:col-span-2"><span className="label">Tipo de análise *</span><Marcar opcoes={TIPOS_ANALISE} valor={f.tipos} onChange={set("tipos")} desabilitado={dl} cor={corTipo} /></div>
           <div><span className="label">Interno ou provedor</span><Marcar opcoes={ORIGENS} valor={f.origem} onChange={set("origem")} desabilitado={dl} cor={corOrigem} /></div>
