@@ -13,7 +13,7 @@
 // do <input type="datetime-local">). Nunca passam por toISOString: depois das
 // 21h o dia viraria amanhã.
 
-import { amostrasDoTexto, normalizarAmostra, textoDasAmostras } from "./fichaColeta.js";
+import { textoDasAmostras, amostrasDaEntrada } from "../../supabase/functions/_shared/amostras.mjs";
 
 export const COLECAO_ENTRADAS = "lab_entradas";
 export const DIAS_DESCARTE = 5;
@@ -46,14 +46,7 @@ export const ENTRADA_VAZIA = {
   amostrasLista: [], fichaColeta: null,
 };
 
-// Amostras de uma entrada como lista. Entradas antigas (só texto) são lidas do
-// texto, com o ano do recebimento quando o texto não traz o ano — só para mostrar:
-// a lista só é gravada quando o Administrativo mexe no campo.
-export function amostrasDaEntrada(e) {
-  if (e?.amostrasLista?.length) return e.amostrasLista;
-  const ano = /^\d{4}/.test(String(e?.recebidoEm || "")) ? Number(String(e.recebidoEm).slice(0, 4)) : undefined;
-  return amostrasDoTexto(e?.amostras, ano).numeros.map((n) => ({ ...normalizarAmostra(n), parametros: [] }));
-}
+export { amostrasDaEntrada };
 
 const dois = (n) => String(n).padStart(2, "0");
 export function agoraLocal(d = new Date()) {

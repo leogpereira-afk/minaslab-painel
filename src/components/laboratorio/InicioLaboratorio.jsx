@@ -15,7 +15,7 @@ export const AREAS = [
   { valor: "qualidade", rotulo: "Qualidade", icone: ShieldCheck, cor: "bg-emerald-50 text-emerald-700",
     texto: "Satisfação de clientes, documentos e POPs, equipamentos, não conformidades, auditorias e indicadores.", pronta: true },
   { valor: "microbiologia", rotulo: "Microbiologia", icone: Microscope, cor: "bg-violet-50 text-violet-700",
-    texto: "Fila de análises MB, resultados, meios de cultura e estufas." },
+    texto: "Amostras a analisar, cadernos por parâmetro (carta controle), aprovação e duplicatas.", pronta: true },
   { valor: "fisicoquimico", rotulo: "Físico-Químico", icone: FlaskConical, cor: "bg-amber-50 text-amber-700",
     texto: "Fila de análises FQ, resultados por parâmetro, reagentes e padrões." },
 ];

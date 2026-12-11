@@ -36,6 +36,20 @@ inteiro e clica em Adicionar. Entradas antigas continuam com o texto e só ganha
 a lista quando alguém mexe no campo. É a base da fila "Amostras a analisar" da
 Microbiologia.
 
+**Microbiologia · Cadernos (carta controle)** — substitui as planilhas CA-MB de
+Água, Alimentos, Ar ambiente e Meios (`src/components/laboratorio/microbiologia/`,
+Edge Function `ml-microbiologia`, dados em `ml_registros`: `mb_lancamentos`,
+`mb_versoes`, `mb_cadernos`, `mb_config` e a trilha `mb_auditoria`, só inserção).
+"Amostras a analisar" lista as amostras das Entradas com ensaio interno de micro
+(da Ficha de Coleta) e leva ao caderno certo. O resultado é recalculado no
+servidor (`supabase/functions/_shared/mb-regras.mjs`: ISO 7218 para placas, tabela
+NMP cadastrada, RLog da duplicata com limite por versão); antes de gravar, a tela
+pergunta "Tem certeza que deseja lançar o resultado de …?". Lançamento vai para
+aprovação (quem lança não aprova); depois de aprovado, só se corrige com motivo, e
+o valor anterior fica na trilha. Duplicata inaceitável abre NC na Qualidade. Papéis
+(analista, aprovador, Qualidade) definidos pela direção. Valores que a Qualidade
+ainda vai confirmar aparecem como "a definir" no caderno.
+
 ## Rodar local
 
 ```
