@@ -136,7 +136,7 @@ export default function FormLancamento({ parametro: p, versao, ano, amostras, eq
 
   const resultado = calcular(p, cfg, f.leituras);
   const itens = conferir(p, cfg, f, ano);
-  const dup = f.duplicata ? duplicataDoLancamento(p, cfg, f) : null;
+  const dup = f.duplicata || p.familia === "ENDOTOXINA" ? duplicataDoLancamento(p, cfg, f) : null;
   const temAlerta = itens.some((i) => i.nivel === "alerta");
   const liberado = podeLancar(itens, f.justificativa) && (modo === "lancar" || motivo.trim().length >= MIN_JUSTIFICATIVA);
   const verbo = modo === "lancar" ? "lançar" : "corrigir";

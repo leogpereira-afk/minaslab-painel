@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   CATALOGO, versaoInicial, calcular, avaliarDuplicata, duplicataDoLancamento, conferir, podeLancar,
-  cadernosDoParametroDaFicha, filaAmostras, resumoCadernos, titulo, MATRIZES,
+  cadernosDoParametroDaFicha, filaAmostras, resumoCadernos, titulo, MATRIZES, tipoVerificacao, linhaVerificacao, VERIFICACOES,
 } from "../../supabase/functions/_shared/mb-regras.mjs";
 
 const par = (id) => CATALOGO.find((p) => p.id === id);
@@ -180,4 +180,40 @@ test("resumo do painel e título do caderno", () => {
   assert.equal(r["agua-ctb"].total, 2);
   assert.equal(r["agua-ctb"].pendentes, 1);
   assert.equal(titulo(par("agua-colif-totais-pa"), 2026), "Coliformes Totais P/A · Água · 2026");
+});
+
+test("verificação: cada parâmetro cai no caderno de verificação da planilha (UFC, NMP, P/A, Endotoxina)", () => {
+  assert.equal(tipoVerificacao(par("agua-ctb")), "UFC");
+  assert.equal(tipoVerificacao(par("agua-ecoli-ufc")), "UFC");
+  assert.equal(tipoVerificacao(par("agua-colif-totais-nmp")), "NMP");
+  assert.equal(tipoVerificacao(par("alim-salmonella")), "PA");
+  assert.equal(tipoVerificacao(par("agua-endotoxina")), "ENDOTOXINA");
+  assert.equal(tipoVerificacao(par("meios-tsa")), null);
+  assert.equal(VERIFICACOES.PA.formulario, "FM-LAB-030");
+  assert.equal(VERIFICACOES.UFC.formulario, "FM-LAB-029");
+});
+
+test("endotoxina: a duplicata é da própria leitura (amostra × duplicata em cada diluição)", () => {
+  const p = par("agua-endotoxina");
+  const igual = { diluicoes: [{ nome: "Direta", d1: "N", d2: "N" }, { nome: "1/2", d1: "N", d2: "N" }, { nome: "1/3", d1: "N", d2: "N" }] };
+  assert.equal(duplicataDoLancamento(p, cfg(p.id), { leituras: igual }).parecer, "ACEITO");
+  const dif = { diluicoes: [{ nome: "Direta", d1: "P", d2: "N" }, { nome: "1/2", d1: "N", d2: "N" }, { nome: "1/3", d1: "N", d2: "N" }] };
+  assert.equal(duplicataDoLancamento(p, cfg(p.id), { leituras: dif }).parecer, "INACEITÁVEL");
+});
+
+test("linha da verificação como na planilha: D1, D2, L1, L2, RLog e parecer", () => {
+  const p = par("agua-ctb");
+  const l = { id: "x", parametro: p.id, os: "OS1", amostra: "5/2026", lidoEm: "2026-12-11T10:00", analistaNome: "Victória", status: "APROVADO", aprovadoPorNome: "Lidiany",
+    verificacao: avaliarDuplicata({ d1: 2, d2: 1, limite: 0.35 }) };
+  const r = linhaVerificacao(l, p);
+  assert.equal(r.tipo, "UFC");
+  assert.equal(r.metodo, "Contagem Total de Bactérias");
+  assert.equal(r.l1, 0.301);
+  assert.equal(r.l2, 0);
+  assert.equal(r.parecer, "ACEITO");
+  assert.equal(r.alerta, true);
+  const na = linhaVerificacao({ ...l, verificacao: avaliarDuplicata({ d1: "< 0,30", d2: "< 0,30", limite: 0.0798 }) }, par("agua-colif-totais-nmp"));
+  assert.equal(na.l1, null);
+  assert.equal(na.parecer, "NÃO APLICÁVEL");
+  assert.equal(na.limite, 0.0798); // o limite aparece mesmo quando não se aplica
 });

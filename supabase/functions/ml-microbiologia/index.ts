@@ -9,13 +9,13 @@
 //   mb_lancamentos uma linha do caderno — o RESULTADO É RECALCULADO AQUI, a tela só pré-visualiza
 //   mb_auditoria   trilha: só inserção, nunca alterada nem apagada
 //
-// Ações: painel · caderno · lancar · corrigir · aprovar · rastreabilidade · papeis / papeisSalvar
+// Ações: painel · caderno · verificacoes · lancar · corrigir · aprovar · rastreabilidade · papeis / papeisSalvar
 //        · versaoSalvar · versaoAprovar · abrirAno
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
   CATALOGO, parametroPorId, versaoInicial, calcular, conferir, podeLancar, duplicataDoLancamento,
-  filaAmostras, resumoCadernos, titulo, MIN_JUSTIFICATIVA,
+  filaAmostras, resumoCadernos, titulo, MIN_JUSTIFICATIVA, linhaVerificacao,
 } from "../_shared/mb-regras.mjs";
 import { amostrasDaEntrada } from "../_shared/amostras.mjs";
 
@@ -182,6 +182,16 @@ Deno.serve(async (req) => {
         sugestoes: { lotes: uniq("lotes"), cepas: uniq("cepas") },
         equipamentos: (equips ?? []).filter((e: R) => e.bloqueado !== true).map((e: R) => ({ codigo: txt(e.codigo).toUpperCase(), nome: e.nome })),
       });
+    }
+
+    // Cadernos de verificação (precisão da duplicata, FM-LAB-029 / 030): uma linha por
+    // lançamento com duplicata no ano, como as abas VERIFICAÇÃO das planilhas.
+    if (acao === "verificacoes") {
+      const ano = Number(body.ano) || anoAtual();
+      const lancs = await lerColecao("mb_lancamentos", (q) => (q as ReturnType<typeof sb.from>).eq("registro->>ano", String(ano)));
+      const linhas = lancs.filter((l) => l.verificacao).map((l) => linhaVerificacao(l, parametroPorId(txt(l.parametro))))
+        .filter((r) => r.tipo).sort((a, b) => txt(b.data).localeCompare(txt(a.data)));
+      return json({ ok: true, ano, linhas });
     }
 
     if (acao === "lancar" || acao === "corrigir") {

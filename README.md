@@ -46,7 +46,7 @@ servidor (`supabase/functions/_shared/mb-regras.mjs`: ISO 7218 para placas, tabe
 NMP cadastrada, RLog da duplicata com limite por versão); antes de gravar, a tela
 pergunta "Tem certeza que deseja lançar o resultado de …?". Lançamento vai para
 aprovação (quem lança não aprova); depois de aprovado, só se corrige com motivo, e
-o valor anterior fica na trilha. Duplicata inaceitável abre NC na Qualidade. Papéis
+o valor anterior fica na trilha. Duplicata inaceitável abre NC na Qualidade. A aba Verificações mostra os cadernos de precisão da duplicata (UFC, NMP, P/A, Endotoxina; FM-LAB-029/030) como as abas VERIFICAÇÃO das planilhas. Papéis
 (analista, aprovador, Qualidade) definidos pela direção. Valores que a Qualidade
 ainda vai confirmar aparecem como "a definir" no caderno.
 

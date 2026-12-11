@@ -17,6 +17,8 @@ async function chamar(acao, corpo = {}) {
 
 export const lerPainel = (ano) => chamar("painel", { ano });
 export const lerCaderno = (parametro, ano) => chamar("caderno", { parametro, ano });
+// Cadernos de verificação da duplicata (UFC, NMP, P/A, Endotoxina) do ano.
+export const lerVerificacoes = (ano) => chamar("verificacoes", { ano }).then((r) => r.linhas || []);
 export async function lancarResultado(parametro, ano, lancamento) {
   const r = await chamar("lancar", { parametro, ano, lancamento });
   if (!r?.lancamento?.id) throw new Error("O servidor não confirmou o lançamento. Recarregue e confira.");
