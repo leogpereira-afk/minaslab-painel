@@ -210,7 +210,7 @@ export function avaliarDuplicata({ d1, d2, limite, qualitativo = false }) {
   }
   const a = num(d1), b = num(d2);
   if (a === null || b === null || a <= 0 || b <= 0) {
-    return { d1, d2, parecer: "NÃO APLICÁVEL", motivo: "Valor abaixo do LQ (ou não numérico) não entra no log.", alerta: false };
+    return { d1, d2, limite: limite ?? null, parecer: "NÃO APLICÁVEL", motivo: "Valor abaixo do LQ (ou não numérico) não entra no log.", alerta: false };
   }
   const rlog = Math.round(Math.abs(Math.log10(a) - Math.log10(b)) * 1e6) / 1e6;
   if (limite === null || limite === undefined) return { d1: a, d2: b, rlog, parecer: "LIMITE A DEFINIR", alerta: false };
@@ -222,6 +222,12 @@ export function avaliarDuplicata({ d1, d2, limite, qualitativo = false }) {
 // Contagem em placas: as duas placas da diluição mais concentrada (como a planilha fazia com DT1/DT2).
 // Demais: resultado da amostra × resultado da duplicata (leiturasDuplicata).
 export function duplicataDoLancamento(p, cfg, lanc) {
+  // Endotoxina (LAL): a leitura já é em duplicata em cada diluição — compara amostra × duplicata.
+  if (p.familia === "ENDOTOXINA") {
+    const ds = Array.isArray(lanc?.leituras?.diluicoes) ? lanc.leituras.diluicoes : [];
+    if (!ds.length || ds.some((d) => !["N", "P"].includes(d.d1) || !["N", "P"].includes(d.d2))) return null;
+    return avaliarDuplicata({ d1: ds.map((d) => d.d1).join(""), d2: ds.map((d) => d.d2).join(""), qualitativo: true });
+  }
   if (!lanc?.duplicata) return null;
   if (p.familia === "UFC_PLACAS") {
     const ds = [...(lanc.leituras?.diluicoes || [])].sort((a, b) => num(b.fator) - num(a.fator));
@@ -230,7 +236,6 @@ export function duplicataDoLancamento(p, cfg, lanc) {
   }
   const r1 = calcular(p, cfg, lanc.leituras), r2 = calcular(p, cfg, lanc.leiturasDuplicata);
   if (QUALITATIVAS.includes(p.familia)) return avaliarDuplicata({ d1: r1.qualitativo, d2: r2.qualitativo, qualitativo: true });
-  if (p.familia === "ENDOTOXINA") return avaliarDuplicata({ d1: r1.texto, d2: r2.texto, limite: cfg.limiteRlog });
   return avaliarDuplicata({ d1: r1.menorQueLq ? r1.texto : r1.valor, d2: r2.menorQueLq ? r2.texto : r2.valor, limite: cfg.limiteRlog });
 }
 
@@ -268,7 +273,7 @@ export function conferir(p, cfg, l, ano) {
   add("lotes", String(l.lotes || "").trim() ? "ok" : "erro", String(l.lotes || "").trim() ? "Lote do meio informado" : "Informe o lote do meio.");
   const r = calcular(p, cfg, l.leituras);
   add("resultado", r.erro ? "erro" : r.conferir ? "alerta" : "ok", r.erro || (r.conferir ? `Resultado ${r.texto}: confirme e justifique.` : `Resultado: ${r.texto}`));
-  if (l.duplicata) {
+  if (l.duplicata || p.familia === "ENDOTOXINA") {
     const d = duplicataDoLancamento(p, cfg, l);
     if (d) add("duplicata", d.parecer === "INACEITÁVEL" ? "alerta" : d.parecer === "LIMITE A DEFINIR" ? "pendente" : "ok",
       d.parecer === "INACEITÁVEL" ? `Duplicata inaceitável${d.rlog !== undefined ? ` (RLog ${formatar(d.rlog)})` : ""}: abre não conformidade.`
@@ -332,3 +337,34 @@ export const STATUS = {
   AGUARDANDO_APROVACAO: { rotulo: "Aguardando aprovação", classe: "bg-amber-100 text-amber-800" },
   APROVADO: { rotulo: "Aprovado", classe: "bg-emerald-100 text-emerald-800" },
 };
+
+/* ------------------------------------------------------------ cadernos de verificação
+   As abas VERIFICAÇÃO das planilhas (precisão da duplicata). Cada lançamento com
+   duplicata cai no caderno do seu tipo; nada é redigitado. */
+export const VERIFICACOES = {
+  UFC: { id: "UFC", nome: "Verificação UFC", formulario: "FM-LAB-029", quantitativa: true },
+  NMP: { id: "NMP", nome: "Verificação NMP", formulario: "FM-LAB-029", quantitativa: true },
+  PA: { id: "PA", nome: "Verificação P/A", formulario: "FM-LAB-030", quantitativa: false },
+  ENDOTOXINA: { id: "ENDOTOXINA", nome: "Verificação Endotoxina", formulario: "FM-LAB-029", quantitativa: false },
+};
+export function tipoVerificacao(p) {
+  if (!p) return null;
+  if (p.familia === "UFC_FILTRACAO" || p.familia === "UFC_PLACAS") return "UFC";
+  if (p.familia === "NMP") return "NMP";
+  if (p.familia === "PA") return "PA";
+  if (p.familia === "ENDOTOXINA") return "ENDOTOXINA";
+  return null;
+}
+const log3 = (v) => (typeof v === "number" && v > 0 ? Math.round(Math.log10(v) * 1000) / 1000 : null);
+// Uma linha do caderno de verificação: data, método, amostra, D1, D2, L1, L2, RLog, limite, parecer.
+export function linhaVerificacao(l, p) {
+  const v = l.verificacao || {};
+  return {
+    id: l.id, tipo: tipoVerificacao(p), matriz: p.matriz, parametro: p.id, metodo: p.nome,
+    data: l.lidoEm, os: l.os, amostra: l.amostra,
+    d1: v.d1 ?? null, d2: v.d2 ?? null, l1: log3(v.d1), l2: log3(v.d2),
+    rlog: v.rlog ?? null, limite: v.limite ?? null, parecer: v.parecer || "—", alerta: !!v.alerta, motivo: v.motivo || null,
+    analista: l.analistaNome || l.analista, aprovacao: l.status === "APROVADO" ? (l.aprovadoPorNome || l.aprovadoPor) : null,
+    status: l.status, nc: l.ncCodigo || null,
+  };
+}
