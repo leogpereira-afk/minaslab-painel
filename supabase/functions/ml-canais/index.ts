@@ -24,7 +24,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
   hojeSP, aniversariantesDoMes, parabensRecentes, informativoFerias, ehRefAniversario,
   validarPost, validarComentario, naCasa, nomeCurto, validarDestaque, normNome,
-  lerFoto, ehFotoGuardada,
+  lerFoto, ehFotoGuardada, ehVideoGuardado,
   papelNoCanal, podeMexerNoPost, pessoasDoCanal, validarCanal, resumoLeitura,
 } from "./regras.mjs";
 const BUCKET = "ml-arquivos";
@@ -204,6 +204,7 @@ async function montarPosts(c: Ctx, todos: any[], opc: { podeMexer: (p: any) => b
     return {
       ...p,
       imagemUrl: ehFotoGuardada(p.imagem) ? links.get(p.imagem) ?? "" : p.imagem || "",
+      video: ehVideoGuardado(p.imagem),
       curtidas: cs.length,
       curti: cs.some((x: any) => x.usuario === c.eu),
       quemCurtiu: cs.map((x: any) => x.nome || x.usuario),
