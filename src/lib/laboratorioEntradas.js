@@ -13,6 +13,8 @@
 // do <input type="datetime-local">). Nunca passam por toISOString: depois das
 // 21h o dia viraria amanhã.
 
+import { amostrasDoTexto, normalizarAmostra, textoDasAmostras } from "./fichaColeta.js";
+
 export const COLECAO_ENTRADAS = "lab_entradas";
 export const DIAS_DESCARTE = 5;
 export const PRAZO_ALERTA_DIAS = 10;
@@ -39,7 +41,19 @@ export const ENTRADA_VAZIA = {
   origem: ["INTERNO"], retiradoPor: [], retiradaLabEm: "", retiradaComercialEm: "", observacao: "",
   etapaManual: "", finalizadoLab: false, finalizadoMb: "", finalizadoMbEm: "", finalizadoFq: "", finalizadoFqEm: "", liberadoCliente: false, liberadoEm: "",
   descartado: false, descartadoEm: "", cancelada: false, pendencias: [],
+  // Amostras uma a uma ({ numero "4426/2026", codigo "AM00004426/2026", matriz, descricao, parametros })
+  // e o resumo da Ficha de Coleta lida (PDF do GerenciaLab). "amostras" (texto) sai da lista.
+  amostrasLista: [], fichaColeta: null,
 };
+
+// Amostras de uma entrada como lista. Entradas antigas (só texto) são lidas do
+// texto, com o ano do recebimento quando o texto não traz o ano — só para mostrar:
+// a lista só é gravada quando o Administrativo mexe no campo.
+export function amostrasDaEntrada(e) {
+  if (e?.amostrasLista?.length) return e.amostrasLista;
+  const ano = /^\d{4}/.test(String(e?.recebidoEm || "")) ? Number(String(e.recebidoEm).slice(0, 4)) : undefined;
+  return amostrasDoTexto(e?.amostras, ano).numeros.map((n) => ({ ...normalizarAmostra(n), parametros: [] }));
+}
 
 const dois = (n) => String(n).padStart(2, "0");
 export function agoraLocal(d = new Date()) {
@@ -161,7 +175,8 @@ export function filtrar(lista, { filtros = FILTROS_VAZIOS, busca = "", aba = "TO
     if (aba === "PENDENCIAS" && !e.pendencias?.length) return false;
     if (!["TODAS", "ABERTAS", "ATRASADAS", "IMEDIATO", "PENDENCIAS"].includes(aba) && et !== aba) return false;
     if (busca) {
-      const tudo = [e.os, e.amostras, e.observacao, ...(e.recebidoPor || []), ...(e.retiradoPor || []), ...(e.tipos || [])].join(" ");
+      const codigos = (e.amostrasLista || []).map((a) => a.codigo);
+      const tudo = [e.os, e.amostras, e.observacao, ...codigos, ...(e.recebidoPor || []), ...(e.retiradoPor || []), ...(e.tipos || [])].join(" ");
       if (!contem(tudo, busca)) return false;
     }
     return contem(e.os, f.os) && contem(e.amostras, f.amostras) && contem(e.observacao, f.observacao) &&
@@ -236,6 +251,14 @@ export function validar(e, lista = []) {
   if (os && lista.some((x) => x.id !== e.id && String(x.os || "").trim().toUpperCase() === os && !x.cancelada)) {
     avisos.push(`Já existe outra entrada com a OS ${e.os}.`);
   }
+  if (e.amostrasLista?.length) {
+    const minhas = new Set(e.amostrasLista.map((a) => a.numero));
+    for (const x of lista) {
+      if (x.id === e.id || x.cancelada) continue;
+      const repetidas = amostrasDaEntrada(x).map((a) => a.numero).filter((n) => minhas.has(n));
+      if (repetidas.length) avisos.push(`Amostra ${repetidas.join(", ")} já está na entrada da ${x.os || "OS sem número"}.`);
+    }
+  }
   return { erros, avisos };
 }
 
@@ -243,9 +266,10 @@ export function validar(e, lista = []) {
 export function normalizarParaSalvar(e) {
   const r = { ...ENTRADA_VAZIA, ...e };
   r.os = String(r.os || "").trim();
-  r.amostras = String(r.amostras || "").trim();
+  r.amostrasLista = Array.isArray(r.amostrasLista) ? r.amostrasLista : [];
+  r.amostras = r.amostrasLista.length ? textoDasAmostras(r.amostrasLista) : String(r.amostras || "").trim();
   r.observacao = String(r.observacao || "").trim();
-  r.qtdAmostras = contarAmostras(r.amostras);
+  r.qtdAmostras = r.amostrasLista.length || contarAmostras(r.amostras);
   // Nada de "acertar" campos do outro setor aqui: gravar uma correção do
   // Administrativo não pode mexer em campo do Laboratório (o servidor recusaria).
   // Pendência de importação some quando a pessoa revisa e grava.
@@ -283,7 +307,7 @@ export const SETORES = {
   laboratorio: { rotulo: "Laboratório", classe: "bg-teal-50 text-teal-800", borda: "border-teal-300" },
 };
 export const CAMPOS_SETOR = {
-  administrativo: ["os", "amostras", "recebidoEm", "recebidoPor", "tipos", "parametroImediato", "origem", "retiradoPor", "cancelada"],
+  administrativo: ["os", "amostras", "amostrasLista", "fichaColeta", "recebidoEm", "recebidoPor", "tipos", "parametroImediato", "origem", "retiradoPor", "cancelada"],
   laboratorio: ["retiradaLabEm", "retiradaComercialEm", "finalizadoLab", "finalizadoMb", "finalizadoMbEm", "finalizadoFq", "finalizadoFqEm", "liberadoCliente", "liberadoEm", "descartado", "descartadoEm"],
   ambos: ["observacao"],
   // Exige os DOIS setores (Administrativo e Laboratório) — ou a direção.
@@ -299,9 +323,12 @@ export const setorDoCampo = (campo, registro) =>
     : CAMPOS_SETOR.administrativo.includes(campo) ? "administrativo" : CAMPOS_SETOR.laboratorio.includes(campo) ? "laboratorio" : CAMPOS_SETOR.ambos.includes(campo) ? "ambos" : null;
 
 // Valor para comparar: null e false são o mesmo "não", texto aparado, lista como texto.
+// Ausente, vazio, null, false e lista vazia contam como "nada": gravar uma entrada
+// antiga (sem lista de amostras) não pode parecer que mexeu na lista.
 const comparavel = (v) => {
-  if (Array.isArray(v)) return JSON.stringify(v);
+  if (Array.isArray(v)) return v.length ? JSON.stringify(v) : "";
   if (v === null || v === undefined || v === false || v === "") return "";
+  if (typeof v === "object") return JSON.stringify(v);
   return String(v).trim();
 };
 export function camposAlterados(antes, depois) {

@@ -27,14 +27,17 @@ const PAGINA = "laboratorio";
 const MAX_HISTORICO = 60;
 const DATA_OK = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})?$/;
 const CAMPOS_SETOR: Record<string, string[]> = {
-  administrativo: ["os", "amostras", "recebidoEm", "recebidoPor", "tipos", "parametroImediato", "origem", "retiradoPor", "cancelada"],
+  administrativo: ["os", "amostras", "amostrasLista", "fichaColeta", "recebidoEm", "recebidoPor", "tipos", "parametroImediato", "origem", "retiradoPor", "cancelada"],
   laboratorio: ["retiradaLabEm", "retiradaComercialEm", "finalizadoLab", "finalizadoMb", "finalizadoMbEm", "finalizadoFq", "finalizadoFqEm", "liberadoCliente", "liberadoEm", "descartado", "descartadoEm"],
   ambos: ["observacao"],
   // Etapa fixada à mão: exige os DOIS setores (a direção tem os dois).
   todos: ["etapaManual"],
 };
 const ETAPAS_OK = ["", "RECEBIDA", "EM_ANALISE", "FINALIZADA", "LIBERADA", "DESCARTE_PENDENTE", "DESCARTADA", "CANCELADA"];
-const comparavel = (v: unknown) => Array.isArray(v) ? JSON.stringify(v) : (v === null || v === undefined || v === false || v === "") ? "" : String(v).trim();
+// Ausente, vazio, null, false e lista vazia = "nada" (gravar entrada antiga sem lista de amostras não é mexer nela).
+const comparavel = (v: unknown) => Array.isArray(v) ? (v.length ? JSON.stringify(v) : "")
+  : (v === null || v === undefined || v === false || v === "") ? ""
+  : typeof v === "object" ? JSON.stringify(v) : String(v).trim();
 function camposBloqueados(antes: Record<string, unknown> | null, depois: Record<string, unknown>, setores: string[]) {
   const todos = [...CAMPOS_SETOR.administrativo, ...CAMPOS_SETOR.laboratorio, ...CAMPOS_SETOR.ambos, ...CAMPOS_SETOR.todos];
   return todos.filter((c) => comparavel(antes?.[c]) !== comparavel(depois?.[c])).filter((c) => {
@@ -77,7 +80,7 @@ async function bump() {
 
 const CAMPOS_DATA = ["recebidoEm", "retiradaLabEm", "retiradaComercialEm", "finalizadoMbEm", "finalizadoFqEm", "liberadoEm", "descartadoEm"];
 const ROTULOS: Record<string, string> = {
-  os: "OS", amostras: "amostras", recebidoEm: "recebimento", recebidoPor: "recebido por", tipos: "tipo", parametroImediato: "parâmetro imediato",
+  os: "OS", amostras: "amostras", amostrasLista: "lista de amostras", fichaColeta: "ficha de coleta", recebidoEm: "recebimento", recebidoPor: "recebido por", tipos: "tipo", parametroImediato: "parâmetro imediato",
   origem: "interno/provedor", retiradoPor: "retirado por", retiradaLabEm: "retirada lab.", retiradaComercialEm: "retirada comercial",
   finalizadoLab: "finalizado", finalizadoMb: "finalizado MB", finalizadoMbEm: "final. MB", finalizadoFq: "finalizado FQ", finalizadoFqEm: "final. FQ", liberadoCliente: "liberado", liberadoEm: "liberação",
   descartado: "descartado", descartadoEm: "data descarte", cancelada: "cancelada", observacao: "observação",
@@ -89,6 +92,41 @@ function oQueMudou(antes: Record<string, unknown> | null, depois: Record<string,
   const m = Object.keys(ROTULOS).filter((c) => comparavel(antes[c]) !== comparavel(depois[c])).map((c) => ROTULOS[c]);
   return m.length ? `Alterou: ${m.join(", ")}` : "Gravou sem mudanças";
 }
+// Lista de amostras e ficha de coleta vêm da tela (lidas do PDF ou digitadas): o servidor
+// guarda só os campos conhecidos, com tamanho limitado — nada de objeto arbitrário no banco.
+const curto = (v: unknown, n = 200) => txt(v).slice(0, n);
+const DATA_FICHA = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+function limparAmostras(v: unknown): Record<string, unknown>[] | string {
+  if (v == null) return [];
+  if (!Array.isArray(v) || v.length > 300) return "Lista de amostras inválida (até 300).";
+  const out: Record<string, unknown>[] = [];
+  for (const a of v as Record<string, unknown>[]) {
+    const numero = txt(a?.numero), codigo = txt(a?.codigo);
+    if (!/^\d{1,8}\/\d{4}$/.test(numero) || !/^AM\d{8}\/\d{4}$/.test(codigo)) return `Amostra inválida: ${numero || codigo || "?"}.`;
+    if (out.some((x) => x.numero === numero)) continue;
+    const params = Array.isArray(a.parametros) ? (a.parametros as Record<string, unknown>[]).slice(0, 150) : [];
+    out.push({
+      numero, codigo, matriz: curto(a.matriz), descricao: curto(a.descricao),
+      dataColeta: DATA_FICHA.test(txt(a.dataColeta)) ? txt(a.dataColeta) : null,
+      parametros: params.map((p) => ({
+        nome: curto(p?.nome),
+        indice: Number.isInteger(p?.indice) ? p.indice : null,
+        interno: typeof p?.interno === "boolean" ? p.interno : null,
+      })).filter((p) => p.nome),
+    });
+  }
+  return out;
+}
+function limparFicha(v: unknown) {
+  if (!v || typeof v !== "object") return null;
+  const f = v as Record<string, unknown>;
+  return {
+    arquivo: curto(f.arquivo), contrato: curto(f.contrato, 40), coletor: curto(f.coletor), cliente: curto(f.cliente),
+    coletaInicio: DATA_FICHA.test(txt(f.coletaInicio)) ? txt(f.coletaInicio) : null, temperatura: curto(f.temperatura, 60),
+    lidaEm: curto(f.lidaEm, 40), lidaPor: curto(f.lidaPor, 60),
+  };
+}
+
 function conferir(r: Record<string, unknown>) {
   if (!txt(r.os)) return "Informe o número da OS.";
   if (!txt(r.recebidoEm)) return "Informe a data de recebimento.";
@@ -96,7 +134,8 @@ function conferir(r: Record<string, unknown>) {
   if (!ETAPAS_OK.includes(txt(r.etapaManual))) return "Etapa inválida.";
   for (const c of ["finalizadoMb", "finalizadoFq"]) if (!["", "SIM", "NAO", "NA"].includes(txt(r[c]))) return `Valor inválido em ${ROTULOS[c]}.`;
   for (const c of ["recebidoPor", "tipos", "origem", "retiradoPor"]) if (r[c] != null && !Array.isArray(r[c])) return `Campo ${ROTULOS[c]} inválido.`;
-  if (JSON.stringify(r).length > 20000) return "Registro grande demais.";
+  // A lista de amostras com os parâmetros da ficha pesa mais que o resto da entrada.
+  if (JSON.stringify(r).length > 200000) return "Registro grande demais.";
   return "";
 }
 
@@ -184,10 +223,20 @@ Deno.serve(async (req) => {
       if (!txt(reg.id)) reg.id = `labent-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
       if (!/^labent-[\w-]{3,60}$/.test(txt(reg.id))) return json({ erro: "Identificador inválido." }, 400);
       delete reg.historico;
+      const lista = limparAmostras(reg.amostrasLista);
+      if (typeof lista === "string") return json({ erro: lista }, 400);
+      reg.amostrasLista = lista;
+      reg.fichaColeta = limparFicha(reg.fichaColeta);
       const problema = conferir(reg);
       if (problema) return json({ erro: problema }, 400);
       const { data: atualReg } = await sb.from("ml_registros").select("registro,apagado").eq("colecao", COLECAO).eq("id", txt(reg.id)).maybeSingle();
       const antesReg = atualReg && !atualReg.apagado ? atualReg.registro as Record<string, unknown> : null;
+      // Quem leu a ficha e quando: carimbo do servidor, não da tela.
+      if (reg.fichaColeta && comparavel(reg.fichaColeta) !== comparavel(antesReg?.fichaColeta)) {
+        const antes = (antesReg?.fichaColeta ?? {}) as Record<string, unknown>;
+        const mesmaLeitura = txt(antes.arquivo) && txt(antes.arquivo) === txt((reg.fichaColeta as Record<string, unknown>).arquivo);
+        Object.assign(reg.fichaColeta as Record<string, unknown>, mesmaLeitura ? { lidaPor: antes.lidaPor, lidaEm: antes.lidaEm } : { lidaPor: usuario, lidaEm: agora });
+      }
       if (!antesReg && !meusSetores.includes("administrativo")) return json({ erro: "Só o Administrativo lança entrada nova.", semPermissao: true }, 403);
       const bloqueados = camposBloqueados(antesReg, reg, meusSetores);
       if (bloqueados.length) return recusa(bloqueados);

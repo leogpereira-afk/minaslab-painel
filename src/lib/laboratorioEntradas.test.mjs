@@ -166,3 +166,49 @@ test("etapa fixada à mão vale por cima da calculada e só quem tem os dois set
   // quem só tem um setor continua gravando o resto sem tocar na etapa manual
   assert.deepEqual(camposBloqueados(novo, { ...novo, observacao: "ok" }, ["laboratorio"]), []);
 });
+
+/* ---------------- amostras em lista (ficha de coleta) ---------------- */
+import { amostrasDaEntrada, setorDoCampo } from "./laboratorioEntradas.js";
+
+test("com lista de amostras, o texto e a quantidade saem da lista", () => {
+  const r = normalizarParaSalvar({ ...base, amostras: "texto velho", amostrasLista: [{ numero: "4426/2026", codigo: "AM00004426/2026" }, { numero: "4427/2026", codigo: "AM00004427/2026" }] });
+  assert.equal(r.amostras, "4426/4427-2026");
+  assert.equal(r.qtdAmostras, 2);
+});
+
+test("sem lista, a entrada antiga continua como estava", () => {
+  const r = normalizarParaSalvar({ ...base, amostras: "5098/5099-2026" });
+  assert.equal(r.amostras, "5098/5099-2026");
+  assert.equal(r.qtdAmostras, 2);
+  assert.deepEqual(r.amostrasLista, []);
+});
+
+test("amostras da entrada: lista quando tem; senão, lidas do texto antigo", () => {
+  assert.deepEqual(amostrasDaEntrada({ amostrasLista: [{ numero: "1/2026" }] }).map((a) => a.numero), ["1/2026"]);
+  assert.deepEqual(amostrasDaEntrada({ amostras: "5098/5099-2026", recebidoEm: "2026-10-01T10:00" }).map((a) => a.numero), ["5098/2026", "5099/2026"]);
+  assert.deepEqual(amostrasDaEntrada({ amostras: "5218/5219", recebidoEm: "2026-10-01T10:00" }).map((a) => a.codigo), ["AM00005218/2026", "AM00005219/2026"]);
+});
+
+test("avisa amostra que já está em outra entrada", () => {
+  const outra = { ...base, id: "b", os: "OS000200/2026", amostras: "4426/4427-2026" };
+  const { avisos } = validar({ ...base, amostrasLista: [{ numero: "4427/2026", codigo: "AM00004427/2026" }] }, [outra]);
+  assert.match(avisos.join(" "), /4427\/2026.*OS000200\/2026/);
+});
+
+test("busca acha pelo código inteiro da amostra", () => {
+  const e = { ...base, amostras: "4426/2026", amostrasLista: [{ numero: "4426/2026", codigo: "AM00004426/2026" }] };
+  assert.equal(filtrar([e], { busca: "AM00004426", hoje: "2026-10-02" }).length, 1);
+});
+
+test("lista de amostras e ficha de coleta são campos do Administrativo", () => {
+  assert.equal(setorDoCampo("amostrasLista", base), "administrativo");
+  assert.equal(setorDoCampo("fichaColeta", base), "administrativo");
+});
+
+test("Laboratório grava entrada antiga sem esbarrar na lista de amostras", () => {
+  const antiga = { ...base, finalizadoMb: "" };
+  const depois = normalizarParaSalvar({ ...antiga, finalizadoMb: "SIM", finalizadoMbEm: "2026-10-03T10:00" });
+  assert.deepEqual(camposBloqueados(antiga, depois, ["laboratorio"]), []);
+  // mudar a ficha de coleta é do Administrativo
+  assert.deepEqual(camposBloqueados(antiga, { ...depois, fichaColeta: { contrato: "1" } }, ["laboratorio"]), ["fichaColeta"]);
+});
