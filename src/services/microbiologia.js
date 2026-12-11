@@ -1,0 +1,34 @@
+// Porta de dados de Laboratório › Microbiologia (Cadernos): Edge Function ml-microbiologia.
+// O servidor confere crachá, papel (analista, aprovador, qualidade) e RECALCULA o resultado.
+import { API } from "../lib/api.js";
+import { comCracha, mensagemDoStatus } from "../lib/sessao.js";
+import { mensagemAmigavel } from "../lib/errosAmigaveis.js";
+
+async function chamar(acao, corpo = {}) {
+  const resp = await comCracha(`${API}/ml-microbiologia`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ acao, ...corpo }),
+  });
+  const body = await resp.json().catch(() => null);
+  if (!resp.ok) throw new Error(body?.erro ? mensagemAmigavel(body.erro) : mensagemDoStatus(resp.status));
+  return body;
+}
+
+export const lerPainel = (ano) => chamar("painel", { ano });
+export const lerCaderno = (parametro, ano) => chamar("caderno", { parametro, ano });
+export async function lancarResultado(parametro, ano, lancamento) {
+  const r = await chamar("lancar", { parametro, ano, lancamento });
+  if (!r?.lancamento?.id) throw new Error("O servidor não confirmou o lançamento. Recarregue e confira.");
+  return r.lancamento;
+}
+export async function corrigirResultado(parametro, ano, id, lancamento, motivo) {
+  const r = await chamar("corrigir", { parametro, ano, id, lancamento, motivo });
+  if (!r?.lancamento?.id) throw new Error("O servidor não confirmou a correção. Recarregue e confira.");
+  return r.lancamento;
+}
+export const aprovarLancamento = (id, parecer) => chamar("aprovar", { id, parecer }).then((r) => r.lancamento);
+export const lerTrilha = (alvo) => chamar("trilha", { alvo }).then((r) => r.itens || []);
+export const lerPapeis = () => chamar("papeis");
+export const salvarPapeis = (analistas, aprovadores, qualidade) => chamar("papeisSalvar", { analistas, aprovadores, qualidade });
+export const abrirAno = (ano) => chamar("abrirAno", { ano });

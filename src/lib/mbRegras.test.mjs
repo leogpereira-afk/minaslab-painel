@@ -1,0 +1,183 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  CATALOGO, versaoInicial, calcular, avaliarDuplicata, duplicataDoLancamento, conferir, podeLancar,
+  cadernosDoParametroDaFicha, filaAmostras, resumoCadernos, titulo, MATRIZES,
+} from "../../supabase/functions/_shared/mb-regras.mjs";
+
+const par = (id) => CATALOGO.find((p) => p.id === id);
+const cfg = (id, extra = {}) => ({ ...versaoInicial(par(id)).config, ...extra });
+
+test("catálogo: 50 cadernos (Água 18, Alimentos 20, Ar 3, Meios 9), ids únicos", () => {
+  const n = (m) => CATALOGO.filter((p) => p.matriz === m).length;
+  assert.deepEqual([n("AGUA"), n("ALIMENTOS"), n("AR"), n("MEIOS")], [18, 20, 3, 9]);
+  assert.equal(new Set(CATALOGO.map((p) => p.id)).size, 50);
+  assert.equal(MATRIZES.length, 4);
+});
+
+test("CTB (OS 00000382/2026, Ar): DT 5 e 3, DL 0 e 0 → 4 UFC estimado (a planilha dava 2)", () => {
+  const r = calcular(par("ar-ctb"), cfg("ar-ctb"), { volume: 1, diluicoes: [{ fator: 1, placas: [5, 3] }, { fator: 0.1, placas: [0, 0] }] });
+  assert.equal(r.valor, 4);
+  assert.equal(r.estimado, true);
+  assert.equal(r.texto, "4 (estimado)");
+});
+
+test("CTB na faixa contável: média ponderada ISO 7218 com as placas das duas diluições", () => {
+  // 1ª diluição acima do máximo (2450, 2453): só as placas de 10⁻¹ (249, 242) entram → 491 / (1 × 2 × 0,1) = 2455
+  const r = calcular(par("agua-ctb"), cfg("agua-ctb"), { volume: 1, diluicoes: [{ fator: 1, placas: [2450, 2453] }, { fator: 0.1, placas: [249, 242] }] });
+  assert.equal(r.valor, 2455);
+  assert.equal(r.estimado, false);
+  // as duas na faixa: ΣC / (V × (n1 + 0,1·n2) × d) = (150+160+16+14) / (1 × 2,2 × 1) ≈ 154,5
+  const r2 = calcular(par("agua-ctb"), cfg("agua-ctb"), { volume: 1, diluicoes: [{ fator: 1, placas: [150, 160] }, { fator: 0.1, placas: [16, 14] }] });
+  assert.equal(Math.round(r2.valor * 10) / 10, 154.5);
+});
+
+test("CTB acima da última diluição → '> limite'; tudo zero → '< LQ'", () => {
+  const r = calcular(par("agua-ctb"), cfg("agua-ctb"), { volume: 1, diluicoes: [{ fator: 1, placas: [6500, 7000] }, { fator: 0.1, placas: [900, 950] }] });
+  assert.equal(r.texto, "> 3000");
+  const z = calcular(par("agua-ctb"), cfg("agua-ctb"), { volume: 1, diluicoes: [{ fator: 1, placas: [0, 0] }, { fator: 0.1, placas: [0, 0] }] });
+  assert.equal(z.texto, "< 1");
+  assert.equal(z.menorQueLq, true);
+});
+
+test("filtração: (colônias / volume) × fator; zero → < LQ", () => {
+  const r = calcular(par("agua-ecoli-ufc"), cfg("agua-ecoli-ufc"), { colonias: 100, volume: 100 });
+  assert.equal(r.valor, 100);
+  assert.equal(calcular(par("agua-ecoli-ufc"), cfg("agua-ecoli-ufc"), { colonias: 0, volume: 100 }).texto, "< 1");
+});
+
+test("Clostridium divide (a planilha multiplicava): 0 colônias em 100 mL → < LQ; 4 em 100 mL → 4", () => {
+  assert.equal(calcular(par("agua-clostridium"), cfg("agua-clostridium"), { colonias: 0, volume: 100 }).texto, "< 1");
+  assert.equal(calcular(par("agua-clostridium"), cfg("agua-clostridium"), { colonias: 4, volume: 100 }).valor, 4);
+});
+
+test("Esporos em UFC/mL (fator 1)", () => {
+  assert.equal(calcular(par("agua-esporos"), cfg("agua-esporos"), { colonias: 30, volume: 10 }).valor, 3);
+});
+
+test("NMP: sempre o valor da tabela cadastrada; sem tabela ou combinação inexistente → erro", () => {
+  const tabela = { "0-0-0": "< 1,8", "5-5-2": "540" };
+  const p = par("agua-colif-totais-nmp");
+  assert.equal(calcular(p, cfg(p.id, { tabelaNmp: tabela }), { series: [0, 0, 0] }).texto, "< 1,8");
+  assert.equal(calcular(p, cfg(p.id, { tabelaNmp: tabela }), { series: [0, 0, 0] }).menorQueLq, true);
+  assert.equal(calcular(p, cfg(p.id, { tabelaNmp: tabela }), { series: [5, 5, 2] }).valor, 540);
+  assert.match(calcular(p, cfg(p.id, { tabelaNmp: tabela }), { series: [5, 5, 9] }).erro, /não existe/);
+  assert.match(calcular(p, cfg(p.id), { series: [0, 0, 0] }).erro, /Tabela NMP/);
+});
+
+test("P/A e meio de cultura", () => {
+  assert.equal(calcular(par("agua-colif-totais-pa"), cfg("agua-colif-totais-pa"), { resultado: "A" }).texto, "Ausência");
+  assert.equal(calcular(par("agua-colif-totais-pa"), cfg("agua-colif-totais-pa"), { resultado: "P" }).texto, "Presença");
+  assert.match(calcular(par("agua-colif-totais-pa"), cfg("agua-colif-totais-pa"), {}).erro, /P ou A/);
+  const meio = par("meios-tsa");
+  assert.equal(calcular(meio, cfg(meio.id), { produtividade: "C", seletividade: "C", especificidade: "C", esterilidade: "C" }).texto, "Conforme");
+  assert.equal(calcular(meio, cfg(meio.id), { produtividade: "C", seletividade: "NC", especificidade: "C", esterilidade: "C" }).texto, "Não conforme");
+});
+
+test("duplicata quantitativa: RLog, aceite com limite e alerta em 80%", () => {
+  const a = avaliarDuplicata({ d1: 2, d2: 1, limite: 0.35 });
+  assert.equal(Math.round(a.rlog * 1000) / 1000, 0.301);
+  assert.equal(a.parecer, "ACEITO");
+  assert.equal(a.alerta, true);
+  const b = avaliarDuplicata({ d1: 218, d2: 217, limite: 0.35 });
+  assert.equal(b.parecer, "ACEITO");
+  assert.equal(b.alerta, false);
+  assert.equal(avaliarDuplicata({ d1: 100, d2: 10, limite: 0.35 }).parecer, "INACEITÁVEL");
+  // no valor exato do limite: aceito (regra única, sem sobreposição)
+  assert.equal(avaliarDuplicata({ d1: 10 ** 0.35, d2: 1, limite: 0.35 }).parecer, "ACEITO");
+});
+
+test("duplicata com < LQ ou P/A", () => {
+  const n = avaliarDuplicata({ d1: "< 0,30", d2: "< 0,30", limite: 0.0798 });
+  assert.equal(n.parecer, "NÃO APLICÁVEL");
+  assert.match(n.motivo, /LQ/);
+  assert.equal(avaliarDuplicata({ d1: "A", d2: "A", qualitativo: true }).parecer, "ACEITO");
+  assert.equal(avaliarDuplicata({ d1: "P", d2: "A", qualitativo: true }).parecer, "INACEITÁVEL");
+});
+
+test("duplicata da CTB sai das duas placas da 1ª diluição, sem redigitar", () => {
+  const p = par("agua-ctb");
+  const d = duplicataDoLancamento(p, cfg(p.id), { duplicata: true, leituras: { volume: 1, diluicoes: [{ fator: 1, placas: [2, 1] }, { fator: 0.1, placas: [0, 0] }] } });
+  assert.equal(d.d1, 2);
+  assert.equal(d.d2, 1);
+  assert.equal(d.parecer, "ACEITO");
+  assert.equal(duplicataDoLancamento(p, cfg(p.id), { duplicata: false, leituras: {} }), null);
+});
+
+const base = {
+  os: "OS001810/2026", amostra: "5098/2026", incubadoEm: "2026-12-10T14:10", lidoEm: "2026-12-11T14:12",
+  branco: "A", controlePositivo: "POSITIVO", controleNegativo: "NEGATIVO", lotes: "LAURYL-CQA-041/2026", leituras: { resultado: "A" },
+};
+
+test("conferência: tudo certo libera o botão", () => {
+  const p = par("agua-colif-totais-pa");
+  const c = conferir(p, cfg(p.id), base, 2026);
+  assert.equal(c.every((i) => i.nivel === "ok" || i.nivel === "pendente"), true);
+  assert.equal(podeLancar(c, ""), true);
+});
+
+test("conferência: leitura antes da incubação e data fora do ano bloqueiam", () => {
+  const p = par("agua-colif-totais-pa");
+  const c = conferir(p, cfg(p.id), { ...base, lidoEm: "2026-12-09T10:00" }, 2026);
+  assert.equal(podeLancar(c, "qualquer justificativa"), false);
+  assert.match(c.find((i) => i.nivel === "erro").texto, /leitura/i);
+  const c2 = conferir(p, cfg(p.id), { ...base, incubadoEm: "2025-12-30T10:00" }, 2026);
+  assert.equal(podeLancar(c2, ""), false);
+});
+
+test("conferência: tempo mínimo de incubação só vale depois de definido", () => {
+  const p = par("agua-colif-totais-pa");
+  assert.equal(conferir(p, cfg(p.id), base, 2026).find((i) => i.id === "tempo").nivel, "pendente");
+  const c = conferir(p, cfg(p.id, { tempoMinHoras: 48 }), base, 2026);
+  assert.equal(c.find((i) => i.id === "tempo").nivel, "erro");
+});
+
+test("conferência: branco com presença e controle trocado pedem justificativa", () => {
+  const p = par("agua-colif-totais-pa");
+  const c = conferir(p, cfg(p.id), { ...base, branco: "P", controlePositivo: "NEGATIVO" }, 2026);
+  assert.equal(c.filter((i) => i.nivel === "alerta").length, 2);
+  assert.equal(podeLancar(c, ""), false);
+  assert.equal(podeLancar(c, "Branco contaminado, análise repetida na OS seguinte."), true);
+});
+
+test("conferência: OS, amostra, branco, controles e lotes obrigatórios; resultado precisa calcular", () => {
+  const p = par("agua-colif-totais-pa");
+  const c = conferir(p, cfg(p.id), { ...base, amostra: "", branco: "", controlePositivo: "", lotes: "", leituras: {} }, 2026);
+  const erros = c.filter((i) => i.nivel === "erro").map((i) => i.id);
+  for (const id of ["amostra", "branco", "controles", "lotes", "resultado"]) assert.ok(erros.includes(id), id);
+});
+
+test("parâmetro da ficha → cadernos da mesma matriz (método ambíguo devolve mais de um)", () => {
+  const ct = cadernosDoParametroDaFicha("Coliformes totais", "AGUA").map((p) => p.id).sort();
+  assert.deepEqual(ct, ["agua-colif-totais-nmp", "agua-colif-totais-pa", "agua-colif-totais-ufc"]);
+  assert.deepEqual(cadernosDoParametroDaFicha("Escherichia coli", "ALIMENTOS").map((p) => p.id).sort(), ["alim-ecoli-pa", "alim-ecoli-ufc", "alim-termo-ecoli-nmp", "alim-termo-ecoli-ufc"].sort());
+  assert.deepEqual(cadernosDoParametroDaFicha("pH (a 25,0 ºC)", "AGUA"), []);
+  assert.deepEqual(cadernosDoParametroDaFicha("Larva Migrans Cutânea", "AGUA"), []);
+});
+
+test("fila: amostras recebidas, ensaios internos de micro, sem os já lançados e sem entradas finalizadas", () => {
+  const entradas = [
+    { id: "e1", os: "OS001810/2026", tipos: ["ÁGUA"], recebidoEm: "2026-12-10T10:00",
+      amostrasLista: [{ numero: "5098/2026", codigo: "AM00005098/2026", parametros: [
+        { nome: "Coliformes totais", interno: true }, { nome: "Escherichia coli", interno: true }, { nome: "Chumbo total", interno: false }, { nome: "pH", interno: true }] }] },
+    { id: "e2", os: "OS001811/2026", tipos: ["ÁGUA"], recebidoEm: "2026-12-10T10:00", amostras: "5100/2026" },
+    { id: "e3", os: "OS001812/2026", tipos: ["SOLO"], recebidoEm: "2026-12-10T10:00", amostras: "5101/2026" },
+    { id: "e4", os: "OS001813/2026", tipos: ["ÁGUA"], recebidoEm: "2026-12-10T10:00", amostras: "5102/2026", finalizadoMb: "SIM" },
+    { id: "e5", os: "OS001814/2026", tipos: ["ÁGUA"], recebidoEm: "2026-12-10T10:00", amostras: "5103/2026", cancelada: true },
+  ];
+  const lancados = [{ amostra: "5098/2026", parametroFicha: "Coliformes totais" }];
+  const fila = filaAmostras(entradas, lancados);
+  assert.deepEqual(fila.map((f) => f.amostra.numero), ["5098/2026", "5100/2026"]);
+  const a = fila[0];
+  assert.equal(a.matriz, "AGUA");
+  assert.deepEqual(a.pendentes.map((x) => x.nome), ["Escherichia coli"]);
+  assert.equal(a.pendentes[0].cadernos.length, 3); // E. coli P/A, UFC ou NMP: a analista escolhe o método
+  assert.equal(fila[1].semParametros, true); // entrada antiga sem ficha: escolhe o caderno à mão
+});
+
+test("resumo do painel e título do caderno", () => {
+  const r = resumoCadernos(CATALOGO, [{ parametro: "agua-ctb", status: "AGUARDANDO_APROVACAO" }, { parametro: "agua-ctb", status: "APROVADO" }]);
+  assert.equal(r["agua-ctb"].total, 2);
+  assert.equal(r["agua-ctb"].pendentes, 1);
+  assert.equal(titulo(par("agua-colif-totais-pa"), 2026), "Coliformes Totais P/A · Água · 2026");
+});
