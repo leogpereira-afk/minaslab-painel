@@ -31,7 +31,7 @@ export const avisarContador = () => { try { window.dispatchEvent(new Event("mens
 export const conversaFotoGrupo = (id, base64) => msg("foto_grupo", { id, base64 });
 export const conversaFotoGrupoRemover = (id) => msg("foto_grupo", { id, remover: true });
 export const conversaDescricao = (id, descricao) => msg("descricao", { id, descricao });
-export const conversaEnviarArquivo = (id, nome, base64, texto = "", respondeA = null) => msg("enviar_arquivo", { id, nome, base64, texto, responde_a: respondeA });
+export const conversaEnviarArquivo = (id, nome, base64, texto = "", respondeA = null, comunicado = false) => msg("enviar_arquivo", { id, nome, base64, texto, responde_a: respondeA, comunicado });
 export const conversaArquivoUrl = (id, mensagemId, baixar = false) => msg("arquivo_url", { id, mensagem_id: mensagemId, baixar });
 export const conversaEnviarAudio = (id, nome, base64, duracao, respondeA = null) => msg("enviar_arquivo", { id, nome, base64, duracao, responde_a: respondeA });
 export const conversaEditarMensagem = (id, mensagemId, texto) => msg("editar_mensagem", { id, mensagem_id: mensagemId, texto });
