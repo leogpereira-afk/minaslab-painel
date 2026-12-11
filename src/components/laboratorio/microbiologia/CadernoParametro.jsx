@@ -97,7 +97,7 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-slate-500">Analista e data/hora são gravados pelo login. Correções ficam registradas com o valor anterior e o motivo.</p>
+      <p className="text-xs text-slate-500">Analista e data/hora são gravados pelo login. O histórico de lançamentos e alterações fica na aba Rastreabilidade.</p>
 
       {form && (
         <FormLancamento parametro={p} versao={d.versao} ano={ano} amostras={amostras} equipamentos={d.equipamentos} sugestoes={d.sugestoes}

@@ -28,7 +28,8 @@ export async function corrigirResultado(parametro, ano, id, lancamento, motivo) 
   return r.lancamento;
 }
 export const aprovarLancamento = (id, parecer) => chamar("aprovar", { id, parecer }).then((r) => r.lancamento);
-export const lerTrilha = (alvo) => chamar("trilha", { alvo }).then((r) => r.itens || []);
+// Rastreabilidade: tudo que foi lançado, alterado e aprovado no período (de/ate "AAAA-MM-DD").
+export const lerRastreabilidade = (de, ate) => chamar("rastreabilidade", { de, ate });
 export const lerPapeis = () => chamar("papeis");
 export const salvarPapeis = (analistas, aprovadores, qualidade) => chamar("papeisSalvar", { analistas, aprovadores, qualidade });
 export const abrirAno = (ano) => chamar("abrirAno", { ano });

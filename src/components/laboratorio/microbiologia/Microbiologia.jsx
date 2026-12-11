@@ -3,6 +3,7 @@
 //   Amostras a analisar: o que entrou nas Entradas de amostras com ensaio de micro
 //     (da Ficha de Coleta), com o botão Lançar levando ao caderno certo.
 //   Cadernos: um por parâmetro e matriz, no ano escolhido.
+//   Rastreabilidade (aprovador, Qualidade, direção): quem lançou, alterou e aprovou.
 //   Papéis (direção): quem é analista, aprovador e Qualidade.
 // Regras em supabase/functions/_shared/mb-regras.mjs; dados pela Edge Function ml-microbiologia.
 
@@ -13,6 +14,7 @@ import { dataHora } from "../../../lib/laboratorioEntradas.js";
 import { MATRIZES, FAMILIAS, nomeMatriz } from "../../../../supabase/functions/_shared/mb-regras.mjs";
 import { lerPainel, lerPapeis, salvarPapeis, abrirAno } from "../../../services/microbiologia.js";
 import CadernoParametro from "./CadernoParametro.jsx";
+import Rastreabilidade from "./Rastreabilidade.jsx";
 
 const CURTO = { UFC_FILTRACAO: "UFC", UFC_PLACAS: "UFC", NMP: "NMP", PA: "P/A", ENDOTOXINA: "LAL", MEIO: "Meio" };
 
@@ -97,6 +99,7 @@ export default function Microbiologia() {
   const ABAS = [
     { valor: "fila", rotulo: `Amostras a analisar (${d.fila.length})` },
     { valor: "cadernos", rotulo: "Cadernos" },
+    ...(d.sou.aprovador || d.sou.qualidade ? [{ valor: "rastreabilidade", rotulo: "Rastreabilidade" }] : []),
   ];
 
   return (
@@ -172,6 +175,8 @@ export default function Microbiologia() {
           </div>
         </section>
       )}
+
+      {aba === "rastreabilidade" && <Rastreabilidade />}
 
       {escolher && (
         <Modal titulo={`Amostra ${escolher.amostra.numero}: em qual caderno?`} aberto aoFechar={() => setEscolher(null)} largura="max-w-lg">

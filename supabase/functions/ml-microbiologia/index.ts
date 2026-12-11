@@ -9,7 +9,7 @@
 //   mb_lancamentos uma linha do caderno — o RESULTADO É RECALCULADO AQUI, a tela só pré-visualiza
 //   mb_auditoria   trilha: só inserção, nunca alterada nem apagada
 //
-// Ações: painel · caderno · lancar · corrigir · aprovar · trilha · papeis / papeisSalvar
+// Ações: painel · caderno · lancar · corrigir · aprovar · rastreabilidade · papeis / papeisSalvar
 //        · versaoSalvar · versaoAprovar · abrirAno
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
@@ -285,11 +285,38 @@ Deno.serve(async (req) => {
       return json({ ok: true, lancamento: novo });
     }
 
-    if (acao === "trilha") {
-      const alvo = txt(body.alvo);
-      if (!alvo) return json({ erro: "Informe o lançamento." }, 400);
-      const itens = await lerColecao("mb_auditoria", (q) => (q as ReturnType<typeof sb.from>).eq("registro->>alvo", alvo));
-      return json({ ok: true, itens: itens.sort((a, b) => txt(a.em).localeCompare(txt(b.em))) });
+    // Rastreabilidade (tela própria, fora do lançamento): tudo que foi lançado, corrigido,
+    // aprovado e configurado num período. Só aprovador, Qualidade e direção.
+    if (acao === "rastreabilidade") {
+      if (!sou.aprovador && !sou.qualidade) return json({ erro: "A rastreabilidade é para aprovadores, Qualidade e direção.", semPermissao: true }, 403);
+      const de = /^\d{4}-\d{2}-\d{2}$/.test(txt(body.de)) ? txt(body.de) : `${hojeBr().slice(0, 7)}-01`;
+      const ate = /^\d{4}-\d{2}-\d{2}$/.test(txt(body.ate)) ? txt(body.ate) : hojeBr();
+      // "em" é ISO em UTC; o dia de Brasília vai até 03:00 UTC do dia seguinte.
+      const ini = new Date(`${de}T03:00:00Z`).toISOString();
+      const fim = new Date(Date.parse(`${ate}T03:00:00Z`) + 864e5).toISOString();
+      const eventos = await lerColecao("mb_auditoria", (q) => (q as ReturnType<typeof sb.from>).gte("registro->>em", ini).lt("registro->>em", fim));
+      if (eventos.length > 5000) return json({ erro: "Período com eventos demais: escolha um intervalo menor." }, 400);
+      const ids = [...new Set(eventos.map((e) => txt(e.alvo)).filter((x) => x.startsWith("mbl-")))];
+      const lancs: Record<string, R> = {};
+      for (let i = 0; i < ids.length; i += 200) {
+        const { data, error } = await sb.from("ml_registros").select("id,registro").eq("colecao", "mb_lancamentos").in("id", ids.slice(i, i + 200));
+        if (error) throw error;
+        for (const l of data ?? []) lancs[l.id] = l.registro as R;
+      }
+      const { data: contas } = await sb.from("ml_contas").select("usuario,nome");
+      const nome = Object.fromEntries((contas ?? []).map((c: R) => [c.usuario, c.nome]));
+      const itens = eventos.map((e) => {
+        const l = lancs[txt(e.alvo)];
+        const p = parametroPorId(txt(l?.parametro ?? e.parametro));
+        return {
+          id: e.id, em: e.em, por: e.por, porNome: nome[txt(e.por)] ?? e.por, acao: e.acao, alvo: e.alvo,
+          caderno: p ? titulo(p, Number(l?.ano ?? anoAtual())) : null, parametro: p?.id ?? null, matriz: p?.matriz ?? null,
+          os: l?.os ?? null, amostra: l?.amostra ?? e.amostra ?? null,
+          campo: e.campo ?? null, antes: e.antes ?? null, depois: e.depois ?? null, motivo: e.motivo ?? e.parecer ?? null,
+          resultado: e.resultado ?? null, nc: e.nc ?? null, mudanca: e.mudanca ?? null,
+        };
+      }).sort((a, b) => txt(b.em).localeCompare(txt(a.em)));
+      return json({ ok: true, de, ate, itens });
     }
 
     if (acao === "papeis" || acao === "papeisSalvar") {
