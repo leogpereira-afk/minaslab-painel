@@ -261,6 +261,7 @@ Deno.serve(async (req) => {
       if (!reg) return json({ erro: "Lançamento não encontrado." }, 404);
       if (reg.status === "APROVADO") return json({ erro: "Este lançamento já está aprovado." }, 409);
       if (reg.analista === usuario && !direcao) return json({ erro: "Quem lançou não aprova o próprio resultado." }, 403);
+      if (reg.corrigidoPor === usuario && !direcao) return json({ erro: "Quem corrigiu não aprova a própria correção: outro aprovador confere." }, 403);
       const parecer = txt(body.parecer);
       if (reg.temAlerta && parecer.length < MIN_JUSTIFICATIVA) return json({ erro: "Este lançamento tem alerta (branco, controle, duplicata ou resultado a conferir): escreva o parecer da aprovação." }, 400);
       const novo: R = { ...reg, status: "APROVADO", aprovadoPor: usuario, aprovadoPorNome: conta?.nome ?? usuario, aprovadoEm: agora, parecerAprovacao: parecer || null };
