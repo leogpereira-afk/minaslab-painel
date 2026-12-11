@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Download, ImageOff } from "lucide-react";
 import IconeArquivo from "../anexos/IconeArquivo.jsx";
 import AudioMensagem from "./AudioMensagem.jsx";
-import { ehImagem, formatarTamanho } from "../../lib/anexos.js";
+import { ehImagem, ehVideo, formatarTamanho } from "../../lib/anexos.js";
 import { conversaArquivoUrl } from "../../services/mensagens.js";
 
 const cache = new Map(); // mensagemId → { url, expira }
@@ -18,7 +18,30 @@ async function linkDaImagem(conversaId, mensagemId) {
 
 export default function AnexoMensagem(props) {
   // Mensagem de voz tem o seu próprio player; imagem e arquivo seguem abaixo.
-  return String(props.mensagem.anexo.tipo || "").startsWith("audio/") ? <AudioMensagem conversaId={props.conversaId} mensagem={props.mensagem} /> : <ArquivoOuImagem {...props} />;
+  if (String(props.mensagem.anexo.tipo || "").startsWith("audio/")) return <AudioMensagem conversaId={props.conversaId} mensagem={props.mensagem} />;
+  if (ehVideo(props.mensagem.anexo.tipo || props.mensagem.anexo.nome) && props.mensagem.seq != null) return <VideoMensagem {...props} />;
+  return <ArquivoOuImagem {...props} />;
+}
+
+// Vídeo toca na própria conversa (o link assinado é pedido quando a mensagem aparece).
+function VideoMensagem({ conversaId, mensagem: m }) {
+  const [url, setUrl] = useState("");
+  const [falhou, setFalhou] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    linkDaImagem(conversaId, m.id).then((u) => { if (vivo) setUrl(u); }).catch(() => { if (vivo) setFalhou(true); });
+    return () => { vivo = false; };
+  }, [conversaId, m.id]);
+  const baixar = async () => { try { const r = await conversaArquivoUrl(conversaId, m.id, true); window.open(r.url, "_blank", "noopener"); } catch { setFalhou(true); } };
+  if (falhou) return <ArquivoOuImagem conversaId={conversaId} mensagem={m} />;
+  return (
+    <div className="w-[min(30rem,70vw)]">
+      {url
+        ? <video src={url} controls playsInline preload="metadata" className="w-full rounded-xl bg-black" onError={() => setFalhou(true)} aria-label={`Vídeo ${m.anexo.nome}`} />
+        : <div className="grid aspect-video w-full place-items-center rounded-xl bg-slate-100 text-xs text-slate-400">Carregando vídeo...</div>}
+      <button type="button" onClick={baixar} className="mt-1 flex items-center gap-1 text-[11px] text-slate-500 hover:underline"><Download size={12} aria-hidden="true" />{m.anexo.nome} · {formatarTamanho(m.anexo.tamanho)}</button>
+    </div>
+  );
 }
 
 function ArquivoOuImagem({ conversaId, mensagem: m, minha }) {

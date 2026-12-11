@@ -6,7 +6,10 @@ export const EXTENSOES_ACEITAS = ["pdf", "png", "jpg", "jpeg", "webp", "gif", "d
 export const ACEITAR_NO_INPUT = EXTENSOES_ACEITAS.map((e) => `.${e}`).join(",");
 // No Messenger também vale áudio (mensagem de voz gravada na tela ou arquivo de áudio).
 export const EXTENSOES_AUDIO = ["webm", "ogg", "m4a", "mp3", "wav"];
-export const EXTENSOES_MENSAGEM = [...EXTENSOES_ACEITAS, ...EXTENSOES_AUDIO];
+// Vídeo curto (avisos, treinamentos): só no Mensagens, até 8 MB, toca na própria conversa.
+export const EXTENSOES_VIDEO = ["mp4", "mov"];
+export const EXTENSOES_MENSAGEM = [...EXTENSOES_ACEITAS, ...EXTENSOES_AUDIO, ...EXTENSOES_VIDEO];
+export const ehVideo = (nomeOuTipo) => { const t = String(nomeOuTipo || ""); return t.startsWith("video/") || EXTENSOES_VIDEO.includes(extensaoDo(t)); };
 export const ACEITAR_NO_INPUT_MENSAGEM = EXTENSOES_MENSAGEM.map((e) => `.${e}`).join(",");
 const IMAGENS = ["png", "jpg", "jpeg", "webp", "gif"];
 
@@ -25,10 +28,10 @@ export function formatarTamanho(bytes) {
 export function problemaDoArquivo(arquivo, extensoes = EXTENSOES_ACEITAS) {
   if (!arquivo) return "Escolha o arquivo.";
   const ext = extensaoDo(arquivo.name);
-  if (!extensoes.includes(ext)) return `Não aceito arquivo .${ext || "sem extensão"} (${arquivo.name}). Aceitos: PDF, imagens, Word, Excel, PowerPoint, CSV, TXT, XML e ZIP.`;
+  if (!extensoes.includes(ext)) return `Não aceito arquivo .${ext || "sem extensão"} (${arquivo.name}). Aceitos: PDF, imagens, Word, Excel, PowerPoint, CSV, TXT, XML e ZIP${extensoes.includes("mp4") ? " (e vídeo MP4 no Mensagens)" : ""}.`;
   if (!arquivo.size) return `O arquivo "${arquivo.name}" está vazio.`;
   // Foto grande de celular é reduzida antes de enviar; os demais tipos não têm como reduzir.
-  if (arquivo.size > LIMITE_ANEXO_BYTES && !ehImagem(arquivo.name)) return `"${arquivo.name}" passa de 8 MB. Reduza ou divida o arquivo.`;
+  if (arquivo.size > LIMITE_ANEXO_BYTES && !ehImagem(arquivo.name)) return `"${arquivo.name}" passa de 8 MB. ${ehVideo(arquivo.name) ? "Envie um vídeo mais curto ou em qualidade menor." : "Reduza ou divida o arquivo."}`;
   return "";
 }
 

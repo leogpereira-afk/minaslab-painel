@@ -220,15 +220,17 @@ export default function Chat({ id, usuarios, aoVoltar, aoMudou, aoSairDoGrupo, c
     let legenda = texto.trim();
     let citada = validos.length ? respondendo : null; // a citação vai com o primeiro arquivo
     if (citada) setRespondendo(null);
+    let comoComunicado = validos.length ? comunicado : false; // o comunicado vale para o primeiro arquivo
+    if (comoComunicado) setComunicado(false);
     setEnviando(true);
     for (const arq of validos) {
-      const provisoria = { id: `local-${++contadorLocal}`, seq: null, autor: eu, tipo: "mensagem", texto: legenda, anexo: { nome: arq.name, tamanho: arq.size }, apagada: false, criadoEm: new Date().toISOString(), resposta: citacaoLocal(citada) };
+      const provisoria = { id: `local-${++contadorLocal}`, seq: null, autor: eu, tipo: "mensagem", texto: legenda, anexo: { nome: arq.name, tamanho: arq.size }, apagada: false, criadoEm: new Date().toISOString(), resposta: citacaoLocal(citada), comunicado: comoComunicado };
       colarNoFim.current = true;
       setMensagens((l) => [...l, provisoria]);
       try {
         const { nome, base64 } = await lerArquivoParaEnvio(arq);
-        const r = await conversaEnviarArquivo(id, nome, base64, legenda, citada?.id || null);
-        citada = null;
+        const r = await conversaEnviarArquivo(id, nome, base64, legenda, citada?.id || null, comoComunicado);
+        citada = null; comoComunicado = false;
         setMensagens((l) => mesclarMensagens(l.filter((m) => m.id !== provisoria.id), [r.mensagem]));
         ultimaSeq.current = Math.max(ultimaSeq.current, r.mensagem.seq);
         if (legenda) { setTexto(""); legenda = ""; }
