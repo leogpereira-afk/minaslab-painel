@@ -26,6 +26,14 @@ function Kpi({ icon: Icon, label, value, hint, onClick }: { icon: typeof Gavel; 
 /** Primeira aba de Licitações: visão geral do período, próximas sessões e situação das consultas às fontes. */
 export function PainelLicitacoes<T extends Bid>({ rows, periodRows, period, profiles, openTab, openBid }: { rows: T[]; periodRows: T[]; period: PeriodFilter; profiles: Option[]; openTab: (t: 'licitacoes' | 'radar' | 'consultas' | 'pncp') => void; openBid: (b: T) => void }) {
   const [consultas, setConsultas] = useState<Consulta[]>([])
+  const [triar, setTriar] = useState<{ total: number; urgentes: number }>({ total: 0, urgentes: 0 })
+  useEffect(() => {
+    const agora = new Date().toISOString(), em3 = new Date(Date.now() + 3 * 864e5).toISOString()
+    void Promise.all([
+      supabase.from('licitacao_oportunidades').select('id', { count: 'exact', head: true }).eq('status', 'NOVA').or(`data_encerramento_proposta.is.null,data_encerramento_proposta.gt.${agora}`),
+      supabase.from('licitacao_oportunidades').select('id', { count: 'exact', head: true }).eq('status', 'NOVA').gt('data_encerramento_proposta', agora).lt('data_encerramento_proposta', em3),
+    ]).then(([t, u]) => setTriar({ total: t.count ?? 0, urgentes: u.count ?? 0 }))
+  }, [])
   useEffect(() => {
     void supabase.from('licitacao_consultas').select('fonte,data_consulta,status').order('data_consulta', { ascending: false }).limit(2000)
       .then(({ data }) => setConsultas((data ?? []) as Consulta[]))
@@ -57,6 +65,10 @@ export function PainelLicitacoes<T extends Bid>({ rows, periodRows, period, prof
   const person = (id: string | null) => profiles.find(p => p.value === id)?.label ?? 'Não definido'
 
   return <div className="space-y-5">
+    {triar.total > 0 && <button type="button" onClick={() => openTab('pncp')} className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-left text-sm ${triar.urgentes ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+      <span><b>{triar.total} oportunidade(s) do PNCP aguardando triagem</b>{triar.urgentes > 0 && <> · {triar.urgentes} encerram em até 3 dias</>}</span>
+      <span className="font-semibold underline">Triar agora</span>
+    </button>}
     <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
       <Kpi icon={Gavel} label={`Em andamento — ${label}`} value={String(stats.open)} onClick={() => openTab('licitacoes')} />
       <Kpi icon={Bell} label="Sessões nos próximos 7 dias" value={String(stats.next7)} hint="todas as licitações" onClick={() => openTab('licitacoes')} />
