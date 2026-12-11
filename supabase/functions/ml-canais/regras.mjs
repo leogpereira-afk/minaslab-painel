@@ -131,14 +131,18 @@ export function informativoFerias(ferias, pessoas, hoje, janela = 30) {
 export const TIPOS = ["noticia", "comunicado", "evento"];
 
 /* Foto anexada: fica no bucket privado ml-arquivos, pasta canais/; o post guarda só o caminho. */
-export const ehFotoGuardada = (v) => /^canais\/[0-9a-f-]{36}\.(jpg|png|webp)$/.test(String(v ?? ""));
-const TIPOS_FOTO = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+export const ehFotoGuardada = (v) => /^canais\/[0-9a-f-]{36}\.(jpg|png|webp|mp4)$/.test(String(v ?? ""));
+/** Mídia guardada que é vídeo (o mural mostra um player no lugar da foto). */
+export const ehVideoGuardado = (v) => /^canais\/[0-9a-f-]{36}\.mp4$/.test(String(v ?? ""));
+const TIPOS_FOTO = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4" };
 export const MAX_FOTO_BYTES = 4 * 1024 * 1024;
-/** Lê a foto enviada pela tela (data URL). Devolve { ok, erro, ext, mime, base64 }. */
+export const MAX_VIDEO_BYTES = 8 * 1024 * 1024;
+/** Lê a foto (ou vídeo MP4) enviada pela tela (data URL). Devolve { ok, erro, ext, mime, base64 }. */
 export function lerFoto(dataUrl) {
-  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl ?? ""));
-  if (!m) return { ok: false, erro: "A foto precisa ser JPG, PNG ou WEBP." };
-  if (Math.floor(m[2].length * 3 / 4) > MAX_FOTO_BYTES) return { ok: false, erro: "Foto grande demais (até 4 MB)." };
+  const m = /^data:(image\/(?:jpeg|png|webp)|video\/mp4);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl ?? ""));
+  if (!m) return { ok: false, erro: "A foto precisa ser JPG, PNG ou WEBP (ou vídeo MP4)." };
+  const video = m[1] === "video/mp4";
+  if (Math.floor(m[2].length * 3 / 4) > (video ? MAX_VIDEO_BYTES : MAX_FOTO_BYTES)) return { ok: false, erro: video ? "Vídeo grande demais (até 8 MB)." : "Foto grande demais (até 4 MB)." };
   return { ok: true, mime: m[1], ext: TIPOS_FOTO[m[1]], base64: m[2] };
 }
 

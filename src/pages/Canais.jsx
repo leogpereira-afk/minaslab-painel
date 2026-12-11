@@ -371,7 +371,10 @@ function Post({ post: p, destaque, eu, podeInteragir, aoCurtir, aoComentar, aoAp
         {comArte && <div className="-mx-4 overflow-hidden sm:-mx-5"><ArtePost titulo={p.titulo} tipo={p.tipo} visual={visual} /></div>}
         {!aniv && !comArte && <h2 className="font-display text-lg font-bold leading-snug text-slate-900">{p.titulo}</h2>}
         {p.texto && <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-slate-700">{p.texto}</p>}
-        {p.imagemUrl && (
+        {p.imagemUrl && p.video && (
+          <video src={p.imagemUrl} controls playsInline preload="metadata" className="mx-auto max-h-[80vh] w-full rounded-xl border border-slate-100 bg-black" aria-label={`Vídeo: ${p.titulo}`} />
+        )}
+        {p.imagemUrl && !p.video && (
           // A imagem aparece INTEIRA (cartaz A4 em pé, foto deitada ou quadrada), sem corte; clicar abre no tamanho real.
           <a href={p.imagemUrl} target="_blank" rel="noopener noreferrer" className="block" aria-label="Abrir a imagem em tamanho real">
             <img src={p.imagemUrl} alt="" loading="lazy" className="mx-auto max-h-[85vh] w-auto max-w-full rounded-xl border border-slate-100 object-contain" referrerPolicy="no-referrer" />
@@ -708,8 +711,19 @@ function Compositor({ post, canal, podeFixar, aoFechar, aoSalvar }) {
     const arq = e.target.files?.[0];
     e.target.value = "";
     if (!arq) return;
+    // Vídeo MP4 (até 8 MB) vai como está; foto é reduzida antes.
+    if (arq.type === "video/mp4" || /\.mp4$/i.test(arq.name)) {
+      if (arq.size > 8 * 1024 * 1024) { setErro("Vídeo grande demais (até 8 MB). Envie um vídeo mais curto ou em qualidade menor."); return; }
+      try {
+        setErro("");
+        const dados = await new Promise((ok, falha) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^;]*;/, "data:video/mp4;")); r.onerror = () => falha(new Error("Não consegui ler o vídeo.")); r.readAsDataURL(arq); });
+        setFoto(dados);
+      } catch (er) { setErro(er.message); }
+      return;
+    }
     try { setErro(""); setFoto(await reduzirFoto(arq)); } catch (er) { setErro(er.message); }
   }
+  const previaVideo = foto ? foto.startsWith("data:video/") : !!post?.video && !!f.imagem && !ehLink;
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
   async function salvar(e) {
     e.preventDefault();
@@ -733,17 +747,19 @@ function Compositor({ post, canal, podeFixar, aoFechar, aoSalvar }) {
         <label className="block"><span className="label">Texto</span>
           <textarea className="input min-h-[160px] w-full" value={f.texto} onChange={set("texto")} maxLength={6000} /></label>
         <div>
-          <span className="label">Foto (opcional)</span>
+          <span className="label">Foto ou vídeo (opcional)</span>
           {previa
             ? <div className="relative inline-block">
-                <img src={previa} alt="Prévia da foto" className="max-h-56 rounded-xl border object-contain" referrerPolicy="no-referrer" />
-                <button type="button" className="absolute right-2 top-2 rounded-full bg-white/90 px-2.5 py-1 text-xs font-semibold text-bad-700 shadow" onClick={() => { setFoto(null); setF((x) => ({ ...x, imagem: "" })); }}>Tirar foto</button>
+                {previaVideo
+                  ? <video src={previa} controls playsInline className="max-h-56 rounded-xl border bg-black" aria-label="Prévia do vídeo" />
+                  : <img src={previa} alt="Prévia da foto" className="max-h-56 rounded-xl border object-contain" referrerPolicy="no-referrer" />}
+                <button type="button" className="absolute right-2 top-2 rounded-full bg-white/90 px-2.5 py-1 text-xs font-semibold text-bad-700 shadow" onClick={() => { setFoto(null); setF((x) => ({ ...x, imagem: "" })); }}>{previaVideo ? "Tirar vídeo" : "Tirar foto"}</button>
               </div>
             : <label className="flex cursor-pointer flex-col items-center gap-1 rounded-xl border-2 border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500 hover:border-brand-300 hover:bg-brand-50/40">
                 <ImagePlus size={24} className="text-brand-600" />
-                <span className="font-semibold text-brand-700">Anexar foto</span>
-                <span className="text-xs">JPG, PNG ou WEBP · do computador ou do celular</span>
-                <input type="file" accept="image/*" className="sr-only" onChange={anexar} />
+                <span className="font-semibold text-brand-700">Anexar foto ou vídeo</span>
+                <span className="text-xs">JPG, PNG, WEBP ou vídeo MP4 (até 8 MB) · do computador ou do celular</span>
+                <input type="file" accept="image/*,video/mp4" className="sr-only" onChange={anexar} aria-label="Anexar foto ou vídeo" />
               </label>}
           {!previa && <input className="input mt-2 w-full" type="url" value={f.imagem} onChange={set("imagem")} placeholder="ou cole o link de uma imagem (https://…)" aria-label="Link de uma imagem" />}
         </div>
