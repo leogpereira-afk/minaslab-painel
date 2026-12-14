@@ -115,7 +115,7 @@ function Leituras({ p, cfg, valor = {}, onChange, rotulo }) {
         <Campo rotulo="Diluição inicial (mL)"><Numero rotulo={`${rotulo || ""} diluição inicial`} valor={valor.diluicao ?? cfg.nmpVolumeBase ?? 10} onChange={(v) => onChange({ ...valor, diluicao: v })} /></Campo>
         {[0, 1, 2].map((i) => (
           <Campo key={i} rotulo={`${rotulo ? `${rotulo} · ` : ""}${i + 1}ª série (tubos +)`}>
-            <Numero rotulo={`${i + 1}ª série`} max={5} valor={s[i]} onChange={(v) => onChange({ ...valor, series: s.map((x, k) => (k === i ? v : x)) })} />
+            <Numero rotulo={`${i + 1}ª série`} max={cfg.nmpTubos ?? 5} valor={s[i]} onChange={(v) => onChange({ ...valor, series: s.map((x, k) => (k === i ? v : x)) })} />
           </Campo>
         ))}
       </div>

@@ -61,8 +61,8 @@ test("NMP: sempre o valor da tabela cadastrada; sem tabela ou combinação inexi
   assert.equal(calcular(p, cfg(p.id, { tabelaNmp: tabela }), { series: [0, 0, 0] }).texto, "< 1,8");
   assert.equal(calcular(p, cfg(p.id, { tabelaNmp: tabela }), { series: [0, 0, 0] }).menorQueLq, true);
   assert.equal(calcular(p, cfg(p.id, { tabelaNmp: tabela }), { series: [5, 5, 2] }).valor, 540);
-  assert.match(calcular(p, cfg(p.id, { tabelaNmp: tabela }), { series: [5, 5, 9] }).erro, /não existe/);
-  assert.match(calcular(p, cfg(p.id), { series: [0, 0, 0] }).erro, /Tabela NMP/);
+  assert.match(calcular(p, cfg(p.id, { tabelaNmp: tabela }), { series: [5, 5, 1] }).erro, /não existe/);
+  assert.match(calcular(p, cfg(p.id, { tabelaNmp: null }), { series: [0, 0, 0] }).erro, /Tabela NMP/);
 });
 
 test("P/A e meio de cultura", () => {
@@ -97,15 +97,15 @@ test("duplicata com < LQ ou P/A", () => {
 
 test("duplicata da CTB sai das duas placas da 1ª diluição, sem redigitar", () => {
   const p = par("agua-ctb");
-  const d = duplicataDoLancamento(p, cfg(p.id), { duplicata: true, leituras: { volume: 1, diluicoes: [{ fator: 1, placas: [2, 1] }, { fator: 0.1, placas: [0, 0] }] } });
-  assert.equal(d.d1, 2);
-  assert.equal(d.d2, 1);
+  const d = duplicataDoLancamento(p, cfg(p.id), { duplicata: true, leituras: { volume: 1, diluicoes: [{ fator: 1, placas: [20, 19] }, { fator: 0.1, placas: [2, 1] }] } });
+  assert.equal(d.d1, 20);
+  assert.equal(d.d2, 19);
   assert.equal(d.parecer, "ACEITO");
   assert.equal(duplicataDoLancamento(p, cfg(p.id), { duplicata: false, leituras: {} }), null);
 });
 
 const base = {
-  os: "OS001810/2026", amostra: "5098/2026", incubadoEm: "2026-12-10T14:10", lidoEm: "2026-12-11T14:12",
+  os: "OS001810/2026", amostra: "5098/2026", incubadoEm: "2026-12-10T14:10", lidoEm: "2026-12-12T14:12",
   branco: "A", controlePositivo: "POSITIVO", controleNegativo: "NEGATIVO", lotes: "LAURYL-CQA-041/2026", leituras: { resultado: "A" },
 };
 
@@ -127,8 +127,8 @@ test("conferência: leitura antes da incubação e data fora do ano bloqueiam", 
 
 test("conferência: tempo mínimo de incubação só vale depois de definido", () => {
   const p = par("agua-colif-totais-pa");
-  assert.equal(conferir(p, cfg(p.id), base, 2026).find((i) => i.id === "tempo").nivel, "pendente");
-  const c = conferir(p, cfg(p.id, { tempoMinHoras: 48 }), base, 2026);
+  assert.equal(conferir(p, cfg(p.id, { tempoMinHoras: null }), base, 2026).find((i) => i.id === "tempo").nivel, "pendente");
+  const c = conferir(p, cfg(p.id, { tempoMinHoras: 72 }), base, 2026);
   assert.equal(c.find((i) => i.id === "tempo").nivel, "erro");
 });
 
@@ -305,4 +305,73 @@ test("verificação mostra a observação do lançamento", () => {
   const p = par("agua-ctb");
   const r = linhaVerificacao({ id: "x", parametro: p.id, observacao: "Placa 2 com espalhamento", verificacao: avaliarDuplicata({ d1: 2, d2: 1, limite: 0.35 }) }, p);
   assert.equal(r.observacao, "Placa 2 com espalhamento");
+});
+
+/* ---------- regras tiradas dos POPs e da FM-LAB-028 de 2026 ---------- */
+import { versaoInicial as vi2, TABELA_NMP_5_TUBOS, CRITERIO_PRECISAO_2026, resultadoEndotoxina } from "../../supabase/functions/_shared/mb-regras.mjs";
+
+test("FM-LAB-028 2026: limite do RLog vale para todas as matrizes (UFC 0,1553 · NMP 0,0798 · Endotoxina 0,0656)", () => {
+  assert.equal(CRITERIO_PRECISAO_2026.UFC, 0.1553);
+  assert.equal(vi2(par("agua-ctb")).config.limiteRlog, 0.1553);
+  assert.equal(vi2(par("alim-mesofilos")).config.limiteRlog, 0.1553);
+  assert.equal(vi2(par("ar-ctb")).config.limiteRlog, 0.1553);
+  assert.equal(vi2(par("alim-colif-totais-nmp")).config.limiteRlog, 0.0798);
+  assert.equal(vi2(par("agua-endotoxina")).config.limiteRlog, 0.0656);
+  assert.ok(!vi2(par("agua-ctb")).aDefinir.includes("limiteRlog"));
+});
+
+test("POP-LAB-061/053: tabela NMP de 5 tubos (10 · 1 · 0,1 mL) já vem cadastrada na Água", () => {
+  assert.equal(TABELA_NMP_5_TUBOS["0-0-0"], "< 1,8");
+  assert.equal(TABELA_NMP_5_TUBOS["5-5-0"], "240");
+  assert.equal(TABELA_NMP_5_TUBOS["5-5-5"], "> 1600");
+  assert.equal(Object.keys(TABELA_NMP_5_TUBOS).length, 95);
+  const p = par("agua-colif-totais-nmp"), v = vi2(p);
+  assert.ok(!v.aDefinir.includes("tabelaNmp"));
+  assert.equal(calcular(p, v.config, { series: [5, 5, 2] }).valor, 540);
+  assert.equal(calcular(p, v.config, { series: [4, 2, 1] }).texto, "26");
+  const a = vi2(par("alim-colif-totais-nmp"));
+  assert.ok(a.aDefinir.includes("tabelaNmp")); // ISO 4831, 3 tubos: tabela não está no POP-063
+  assert.equal(a.config.nmpTubos, 3);
+  assert.match(calcular(par("alim-colif-totais-nmp"), { ...a.config, tabelaNmp: { "3-3-3": "> 1100" } }, { series: [4, 0, 0] }).erro, /3 tubos/);
+});
+
+test("POPs: tempo mínimo de incubação (nominal − tolerância)", () => {
+  assert.equal(vi2(par("agua-colif-totais-ufc")).config.tempoMinHoras, 22); // POP-056 24 ± 2 h
+  assert.equal(vi2(par("agua-ctb")).config.tempoMinHoras, 48);              // POP-058 48 h
+  assert.equal(vi2(par("alim-mesofilos")).config.tempoMinHoras, 69);        // POP-065 72 ± 3 h
+  assert.equal(vi2(par("agua-colif-totais-pa")).config.tempoMinHoras, 45);  // POP-057 48 ± 3 h
+  assert.equal(vi2(par("agua-endotoxina")).config.tempoMinHoras, 1);        // POP-062 1 h a 37 °C
+  assert.equal(vi2(par("alim-salmonella")).config.tempoMinHoras, null);      // sem POP na pasta
+  assert.ok(vi2(par("alim-salmonella")).aDefinir.includes("tempoMinHoras"));
+});
+
+test("POP-058: Contagem Total de Bactérias conta entre 30 e 300 colônias", () => {
+  const c = vi2(par("agua-ctb")).config;
+  assert.equal(c.faixaMin, 30);
+  assert.equal(c.faixaMax, 300);
+});
+
+test("POP-056/052: membrana filtrante conta até 200; acima disso é estimado com 200", () => {
+  const p = par("agua-colif-totais-ufc"), c = vi2(p).config;
+  const r = calcular(p, c, { colonias: 250, volume: 100 });
+  assert.equal(r.texto, "> 200");
+  assert.equal(r.estimado, true);
+  assert.ok(!vi2(p).aDefinir.includes("regraAtipicas")); // POP-056 8.3
+});
+
+test("POP-062 rev.03: resultado da endotoxina pela sequência Direta → 1/2 → 1/3", () => {
+  assert.equal(resultadoEndotoxina(["N", "N", "N"]).texto, "< 0,125");
+  assert.equal(resultadoEndotoxina(["P", "N", "N"]).texto, "< 0,25");
+  assert.equal(resultadoEndotoxina(["P", "P", "N"]).texto, "> 0,25");
+  assert.equal(resultadoEndotoxina(["P", "P", "P"]).texto, "> 0,375");
+  const p = par("agua-endotoxina"), c = vi2(p).config;
+  const l = { diluicoes: [{ nome: "Direta", d1: "P", d2: "P" }, { nome: "1/2", d1: "N", d2: "N" }, { nome: "1/3", d1: "N", d2: "N" }] };
+  assert.equal(calcular(p, c, l).texto, "< 0,25");
+  const v = duplicataDoLancamento(p, c, { leituras: l });
+  assert.equal(v.rlog, 0);
+  assert.equal(v.parecer, "ACEITO");
+  const dif = { diluicoes: [{ nome: "Direta", d1: "P", d2: "N" }, { nome: "1/2", d1: "N", d2: "N" }, { nome: "1/3", d1: "N", d2: "N" }] };
+  assert.equal(duplicataDoLancamento(p, c, { leituras: dif }).parecer, "INACEITÁVEL"); // 0,25 × 0,125 → RLog 0,301
+  assert.equal(VERIFICACOES.ENDOTOXINA.quantitativa, true);
+  assert.ok(!vi2(p).aDefinir.includes("regraEndotoxina"));
 });
