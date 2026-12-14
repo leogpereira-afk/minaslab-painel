@@ -76,6 +76,8 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
             {d.versao?.documento && <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-700">{d.versao.documento}</span>}
             <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-700">Versão {d.versao?.numero} · vigente desde {String(d.versao?.vigenciaDesde || "").split("-").reverse().join("/")}</span>
             {cfg.unidade && <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-700">{cfg.unidade}</span>}
+            {cfg.limiteRlog != null && <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-700" title="Critério de precisão da duplicata (FM-LAB-028 2026)">RLog ≤ {String(cfg.limiteRlog).replace(".", ",")}</span>}
+            {cfg.tempoMinHoras != null && <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-700" title="Tempo mínimo entre incubação e leitura (POP)">Incubação ≥ {cfg.tempoMinHoras} h</span>}
             <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-700">{d.lancamentos.length} lançamento(s)</span>
           </div>
         </div>
@@ -87,7 +89,7 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
       {!!d.versao?.aDefinir?.length && (
         <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
           <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
-          <span>Valores ainda a definir pela Qualidade neste parâmetro: <b>{d.versao.aDefinir.map((k) => A_DEFINIR[k] || k).join(", ")}</b>. Enquanto isso o sistema usa o que a planilha de 2026 usava{p.familia === "NMP" ? " — e o NMP só lança depois que a tabela for cadastrada" : ""}.</span>
+          <span>Valores ainda a definir pela Qualidade neste parâmetro: <b>{d.versao.aDefinir.map((k) => A_DEFINIR[k] || k).join(", ")}</b>. Esses itens não estão nos POPs da pasta da Microbiologia{p.familia === "NMP" && !cfg.tabelaNmp ? " — e o NMP só lança depois que a tabela for cadastrada" : ""}.</span>
         </div>
       )}
       {!d.sou.analista && !d.sou.aprovador && !d.somenteLeitura && <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">Você consulta este caderno. Para lançar, a direção precisa marcar você como analista (Microbiologia › Papéis).</p>}

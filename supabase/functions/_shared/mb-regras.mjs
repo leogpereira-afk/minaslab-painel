@@ -120,7 +120,24 @@ export const CATALOGO = [
 export const parametroPorId = (id) => CATALOGO.find((p) => p.id === id) || null;
 
 // Limites de RLog que as planilhas de 2026 usavam (a confirmar pela Qualidade).
-const LIMITE_PLANILHA = { AGUA: { UFC: 0.35, NMP: 0.0798, ENDOTOXINA: 0.065 }, ALIMENTOS: { UFC: 0.35, NMP: 0.0647 }, AR: { UFC: 0.35 } };
+// Critério de precisão da duplicata do ano, calculado na FM-LAB-028 rev.00 2026 (02/01/2026):
+// 3,27 × média do RLog de 15 pares. Um critério por método, para todas as matrizes.
+// (As planilhas de Alimentos e Ar ainda usavam 0,35 e 0,0647, de anos anteriores.)
+export const CRITERIO_PRECISAO_2026 = { UFC: 0.1553, NMP: 0.0798, ENDOTOXINA: 0.0656 };
+
+// POP-LAB-061 e POP-LAB-053 rev.02 (SMWW 9221): 5 tubos por série, 10 · 1,0 · 0,1 mL, NMP/100 mL.
+export const TABELA_NMP_5_TUBOS = Object.freeze({ "0-0-0": "< 1,8", "0-0-1": "1,8", "0-1-0": "1,8", "0-1-1": "3,6", "0-2-0": "3,7", "0-2-1": "5,5", "0-3-0": "5,6", "1-0-0": "2,0", "1-0-1": "4,0", "1-0-2": "6,0", "1-1-0": "4,0", "1-1-1": "6,1", "1-1-2": "8,1", "1-2-0": "6,1", "1-2-1": "8,2", "1-3-0": "8,3", "1-3-1": "10", "1-4-0": "11", "2-0-0": "4,5", "2-0-1": "6,8", "2-0-2": "9,1", "2-1-0": "6,8", "2-1-1": "9,2", "2-1-2": "12", "2-2-0": "9,3", "2-2-1": "12", "2-2-2": "14", "2-3-0": "12", "2-3-1": "14", "2-4-0": "15", "3-0-0": "7,8", "3-0-1": "11", "3-0-2": "13", "3-1-0": "11", "3-1-1": "14", "3-1-2": "17", "3-2-0": "14", "3-2-1": "17", "3-2-2": "20", "3-3-0": "17", "3-3-1": "21", "3-3-2": "24", "3-4-0": "21", "3-4-1": "24", "3-5-0": "25", "4-0-0": "13", "4-0-1": "17", "4-0-2": "21", "4-0-3": "25", "4-1-0": "17", "4-1-1": "21", "4-1-2": "26", "4-1-3": "31", "4-2-0": "22", "4-2-1": "26", "4-2-2": "32", "4-2-3": "38", "4-3-0": "27", "4-3-1": "33", "4-3-2": "39", "4-4-0": "34", "4-4-1": "40", "4-4-2": "47", "4-5-0": "41", "4-5-1": "48", "5-0-0": "23", "5-0-1": "31", "5-0-2": "43", "5-0-3": "58", "5-1-0": "33", "5-1-1": "46", "5-1-2": "63", "5-1-3": "84", "5-2-0": "49", "5-2-1": "70", "5-2-2": "94", "5-2-3": "120", "5-2-4": "150", "5-3-0": "79", "5-3-1": "110", "5-3-2": "140", "5-3-3": "170", "5-3-4": "210", "5-4-0": "130", "5-4-1": "170", "5-4-2": "220", "5-4-3": "280", "5-4-4": "350", "5-4-5": "430", "5-5-0": "240", "5-5-1": "350", "5-5-2": "540", "5-5-3": "920", "5-5-4": "1600", "5-5-5": "> 1600" });
+
+// Tempo mínimo entre incubação e leitura (nominal − tolerância do POP). Ausente = a definir.
+const TEMPO_POP = {
+  "agua-colif-totais-ufc": 22, "agua-colif-termo-ufc": 22, "agua-ecoli-ufc": 22, // POP-056, 052, 055: 24 ± 2 h
+  "agua-esporos": 22, "agua-estreptococos": 22,                                  // POP-059, 060: 24 ± 2 h
+  "agua-ctb": 48,                                                                // POP-058: 48 h
+  "agua-colif-totais-pa": 45, "agua-colif-termo-pa": 45,                         // POP-057, 054: 48 ± 3 h
+  "agua-endotoxina": 1,                                                          // POP-062: 1 h a 37 °C
+  "alim-colif-totais-ufc": 22, "alim-termo-ecoli-ufc": 22,                       // POP-064: 24 ± 2 h
+  "alim-mesofilos": 69,                                                          // POP-065: 72 ± 3 h
+};
 const unidadePadrao = (p) => p.unidade || (
   p.familia === "NMP" ? (p.matriz === "ALIMENTOS" ? "NMP/g" : "NMP/100 mL")
     : p.familia === "ENDOTOXINA" ? "EU/mL"
@@ -131,18 +148,25 @@ const unidadePadrao = (p) => p.unidade || (
 // Versão 1 de cada parâmetro: o que a planilha de 2026 fazia (corrigido) + o que falta definir.
 export function versaoInicial(p) {
   const aDefinir = [];
-  const config = { unidade: unidadePadrao(p), lq: 1, tempoMinHoras: null, limiteRlog: null };
-  aDefinir.push("tempoMinHoras");
+  const config = { unidade: unidadePadrao(p), lq: 1, tempoMinHoras: TEMPO_POP[p.id] ?? null, limiteRlog: null };
+  if (config.tempoMinHoras === null) aDefinir.push("tempoMinHoras");
   if (!p.documento) aDefinir.push("documento");
   if (p.matriz === "AR") aDefinir.push("unidade");
-  if (p.familia === "UFC_FILTRACAO") { config.fator = p.fator ?? 100; if (p.volumeFixo) config.volumeFixo = p.volumeFixo; }
-  if (p.familia === "UFC_PLACAS") { config.faixaMin = 10; config.faixaMax = 300; config.volume = 1; config.diluicoes = [1, 0.1]; aDefinir.push("faixaMin", "faixaMax"); }
-  if (p.familia === "NMP") { config.tabelaNmp = null; config.nmpVolumeBase = 10; aDefinir.push("tabelaNmp"); }
-  if (p.confirmacao === "atipicas") aDefinir.push("regraAtipicas");
-  if (p.familia === "ENDOTOXINA") { config.sensibilidade = 0.125; config.diluicoesLal = ["Direta", "1/2", "1/3"]; aDefinir.push("regraEndotoxina"); }
+  // Membrana filtrante na Água: até 200 colônias por placa (POP-052/055/056/059/060).
+  if (p.familia === "UFC_FILTRACAO") { config.fator = p.fator ?? 100; if (p.volumeFixo) config.volumeFixo = p.volumeFixo; if (p.matriz === "AGUA") config.maxColonias = 200; }
+  if (p.familia === "UFC_PLACAS") {
+    config.volume = 1; config.diluicoes = [1, 0.1];
+    if (p.id === "agua-ctb") { config.faixaMin = 30; config.faixaMax = 300; } // POP-058
+    else { config.faixaMin = 10; config.faixaMax = 300; aDefinir.push("faixaMin", "faixaMax"); } // POP-LAB-004 não está na pasta
+  }
+  if (p.familia === "NMP") {
+    if (p.matriz === "AGUA") { config.tabelaNmp = { ...TABELA_NMP_5_TUBOS }; config.nmpTubos = 5; config.nmpVolumeBase = 10; }
+    else { config.tabelaNmp = null; config.nmpTubos = 3; config.nmpVolumeBase = 1; aDefinir.push("tabelaNmp"); } // POP-063 (ISO 4831): 3 tubos, 1 · 0,1 · 0,01 mL
+  }
+  if (p.familia === "ENDOTOXINA") { config.sensibilidade = 0.125; config.diluicoesLal = ["Direta", "1/2", "1/3"]; }
   const tipoLimite = p.familia === "NMP" ? "NMP" : p.familia === "ENDOTOXINA" ? "ENDOTOXINA" : p.familia.startsWith("UFC") ? "UFC" : null;
-  if (tipoLimite) { config.limiteRlog = LIMITE_PLANILHA[p.matriz]?.[tipoLimite] ?? null; aDefinir.push("limiteRlog"); }
-  return { numero: 1, vigenciaDesde: "2026-01-01", status: "VIGENTE", documento: p.documento, config, aDefinir, origem: "Planilha CA-MB 2026" };
+  if (tipoLimite) config.limiteRlog = CRITERIO_PRECISAO_2026[tipoLimite];
+  return { numero: 1, vigenciaDesde: "2026-01-01", status: "VIGENTE", documento: p.documento, config, aDefinir, origem: "POPs rev.02 (09/01/2026) e FM-LAB-028 2026" };
 }
 
 /* ------------------------------------------------------------ cálculo */
@@ -180,6 +204,11 @@ export function calcular(p, cfg, l = {}) {
         atip = (conf / aConf) * pres;
       }
       if (c + atip === 0) return { texto: lqTexto(cfg), menorQueLq: true };
+      // Placa incontável ou acima do máximo: estimado jogando o máximo na conta (POP-056).
+      if (cfg.maxColonias && c > cfg.maxColonias) {
+        const est = Math.round((cfg.maxColonias / v) * (cfg.fator ?? 100) * 1e6) / 1e6;
+        return { valor: est, texto: `> ${formatar(est)}`, maiorQue: true, estimado: true };
+      }
       const valor = Math.round(((c + atip) / v) * (cfg.fator ?? 100) * 1e6) / 1e6;
       return { valor, texto: formatar(valor) };
     }
@@ -195,6 +224,8 @@ export function calcular(p, cfg, l = {}) {
     case "NMP": {
       const s = Array.isArray(l.series) ? l.series.map(num) : [];
       if (s.length !== 3 || s.some((x) => x === null || x < 0)) return erro("Informe os tubos positivos das 3 séries.");
+      const tubos = cfg.nmpTubos ?? 5;
+      if (s.some((x) => x > tubos)) return erro(`Cada série tem ${tubos} tubos: o nº de positivos vai de 0 a ${tubos}.`);
       if (!cfg.tabelaNmp || !Object.keys(cfg.tabelaNmp).length) return erro("Tabela NMP ainda não cadastrada neste parâmetro (Cadastro › tabela NMP).");
       const chave = s.join("-");
       const t = cfg.tabelaNmp[chave];
@@ -211,9 +242,7 @@ export function calcular(p, cfg, l = {}) {
     case "ENDOTOXINA": {
       const ds = Array.isArray(l.diluicoes) ? l.diluicoes : [];
       if (!ds.length || ds.some((d) => !["N", "P"].includes(d.d1) || !["N", "P"].includes(d.d2))) return erro("Marque N ou P em todas as diluições (amostra e duplicata).");
-      const lam = formatar(cfg.sensibilidade ?? 0.125);
-      const positivo = ds.some((d) => d.d1 === "P" || d.d2 === "P");
-      return positivo ? { texto: `≥ ${lam}`, conferir: true } : { texto: `< ${lam}`, menorQueLq: true };
+      return resultadoEndotoxina(ds.map((d) => d.d1), cfg.sensibilidade ?? 0.125);
     }
     default: return erro("Família de parâmetro desconhecida.");
   }
@@ -280,6 +309,19 @@ export function calcularTudo(p, cfg, l = {}) {
   return { ...principal, texto: partes.map((x) => `${x.rotulo}: ${x.texto}`).join(" · "), partes: partes.map(({ id, rotulo, texto: t, valor }) => ({ id, rotulo, texto: t, valor })) };
 }
 
+// POP-LAB-062 rev.03, 8.10: lê Direta (λ), depois 1/2 (2λ), depois 1/3 (3λ).
+// Direta N → < λ · 1/2 N → < 2λ · 1/3 N → > 2λ · 1/3 P → > 3λ. "valor" é o número usado no RLog
+// da duplicata (como a FM-LAB-028 faz: 0,125; 0,25…).
+export function resultadoEndotoxina(gel, lambda = 0.125) {
+  const [a, b, c] = gel;
+  const f = (v) => v.toLocaleString("pt-BR", { maximumFractionDigits: 3, useGrouping: false });
+  const r = (op, mult, extra = {}) => ({ texto: `${op} ${f(lambda * mult)}`, valorRlog: lambda * mult, ...extra });
+  if (a !== "P") return r("<", 1, { menorQueLq: true });
+  if (b !== "P") return r("<", 2);
+  if (c !== "P") return r(">", 2, { maiorQue: true });
+  return r(">", 3, { maiorQue: true });
+}
+
 /* ------------------------------------------------------------ duplicata (FM-LAB-029 / 030) */
 
 export function avaliarDuplicata({ d1, d2, limite, qualitativo = false }) {
@@ -305,7 +347,8 @@ export function duplicataDoLancamento(p, cfg, lanc) {
   if (p.familia === "ENDOTOXINA") {
     const ds = Array.isArray(lanc?.leituras?.diluicoes) ? lanc.leituras.diluicoes : [];
     if (!ds.length || ds.some((d) => !["N", "P"].includes(d.d1) || !["N", "P"].includes(d.d2))) return null;
-    return avaliarDuplicata({ d1: ds.map((d) => d.d1).join(""), d2: ds.map((d) => d.d2).join(""), qualitativo: true });
+    const lam = cfg?.sensibilidade ?? 0.125;
+    return avaliarDuplicata({ d1: resultadoEndotoxina(ds.map((d) => d.d1), lam).valorRlog, d2: resultadoEndotoxina(ds.map((d) => d.d2), lam).valorRlog, limite: cfg?.limiteRlog });
   }
   if (!lanc?.duplicata) return null;
   if (p.familia === "UFC_PLACAS" && p.confirmacao !== "coagulase") {
@@ -432,7 +475,7 @@ export const VERIFICACOES = {
   UFC: { id: "UFC", nome: "Verificação UFC", formulario: "FM-LAB-029", quantitativa: true },
   NMP: { id: "NMP", nome: "Verificação NMP", formulario: "FM-LAB-029", quantitativa: true },
   PA: { id: "PA", nome: "Verificação P/A", formulario: "FM-LAB-030", quantitativa: false },
-  ENDOTOXINA: { id: "ENDOTOXINA", nome: "Verificação Endotoxina", formulario: "FM-LAB-029", quantitativa: false },
+  ENDOTOXINA: { id: "ENDOTOXINA", nome: "Verificação Endotoxina", formulario: "FM-LAB-029", quantitativa: true },
 };
 export function tipoVerificacao(p) {
   if (!p) return null;
