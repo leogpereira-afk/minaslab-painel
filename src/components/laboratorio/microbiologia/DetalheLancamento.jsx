@@ -23,7 +23,7 @@ export default function DetalheLancamento({ lancamento: l, parametro: p, unidade
   };
   const v = l.verificacao;
   return (
-    <Modal titulo={`${p.nome} · amostra ${l.amostra}`} aberto aoFechar={aoFechar} largura="max-w-2xl">
+    <Modal titulo={`${l.numero != null ? `ID ${l.numero} · ` : ""}${p.nome} · amostra ${l.amostra}`} aberto aoFechar={aoFechar} largura="max-w-2xl">
       <div className="space-y-4 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.classe}`}>{st.rotulo}</span>
@@ -31,6 +31,7 @@ export default function DetalheLancamento({ lancamento: l, parametro: p, unidade
           {l.ncCodigo && <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-semibold text-rose-800">{l.ncCodigo}</span>}
         </div>
         <dl className="grid grid-cols-[150px_1fr] gap-x-3 gap-y-1.5">
+          {l.numero != null && <><dt className="text-slate-500">ID no caderno</dt><dd className="font-semibold">{l.numero}</dd></>}
           <dt className="text-slate-500">OS · amostra</dt><dd>{l.os} · {l.amostra} <span className="text-slate-400">{l.codigoAmostra}</span></dd>
           <dt className="text-slate-500">Resultado</dt><dd className="font-bold">{l.resultado?.texto} {unidade}</dd>
           <dt className="text-slate-500">Leituras</dt><dd>{p?.resultados ? p.resultados.map((x, i) => `${x.rotulo}: ${textoLeituras(i === 0 ? l.leituras : l.leiturasExtras?.[x.id])}`).join(" · ") : textoLeituras(l.leituras)}{l.duplicata && l.leiturasDuplicata ? ` · duplicata: ${textoLeituras(l.leiturasDuplicata)}` : ""}</dd>

@@ -70,6 +70,19 @@ async function gravar(colecao: string, reg: R) {
   const { error } = await sb.from("ml_registros").upsert({ colecao, id: txt(reg.id), registro: reg, apagado: false, atualizado_em: new Date().toISOString() });
   if (error) throw error;
 }
+// ID da linha no caderno: 1, 2, 3… por parâmetro e ano. Cada número é reservado com um
+// insert em mb_seq (chave colecao+id), então dois lançamentos ao mesmo tempo nunca pegam
+// o mesmo número: quem perde a corrida tenta o seguinte.
+async function proximoNumero(parametro: string, ano: number, lancs: R[]) {
+  let n = Math.max(0, ...lancs.map((l) => Number(l.numero) || 0)) + 1;
+  for (let tentativa = 0; tentativa < 20; tentativa++, n++) {
+    const id = `${parametro}-${ano}-${n}`;
+    const { error } = await sb.from("ml_registros").insert({ colecao: "mb_seq", id, registro: { id, parametro, ano, numero: n, em: new Date().toISOString() }, apagado: false, atualizado_em: new Date().toISOString() });
+    if (!error) return n;
+    if ((error as R).code !== "23505") throw error;
+  }
+  throw new Error("Não foi possível reservar o ID do lançamento. Tente de novo.");
+}
 async function auditar(por: string, acao: string, alvo: string, extra: R = {}) {
   const em = new Date().toISOString();
   const id = `mba-${Date.now().toString(36)}-${rnd()}`;
@@ -182,7 +195,8 @@ Deno.serve(async (req) => {
       return json({
         ok: true, ano, sou, parametro: p, titulo: titulo(p, ano), versao, versoes, caderno,
         somenteLeitura: ano < anoAtual() || caderno?.status === "ENCERRADO",
-        lancamentos: lancs.sort((a, b) => txt(b.lidoEm).localeCompare(txt(a.lidoEm))),
+        // Mais recente em cima (pelo ID da linha do caderno).
+        lancamentos: lancs.sort((a, b) => (Number(b.numero) || 0) - (Number(a.numero) || 0) || txt(b.lidoEm).localeCompare(txt(a.lidoEm))),
         sugestoes: { lotes: uniq("lotes"), cepas: uniq("cepas") },
         equipamentos: (equips ?? []).filter((e: R) => e.bloqueado !== true).map((e: R) => ({ codigo: txt(e.codigo).toUpperCase(), nome: e.nome })),
       });
@@ -226,8 +240,10 @@ Deno.serve(async (req) => {
       if (entrada!.cancelada) return json({ erro: `A OS ${l.os} está cancelada nas Entradas de amostras.` }, 400);
       l.codigoAmostra = txt((daEntrada as R).codigo);
 
+      let doCaderno: R[] = [];
       if (acao === "lancar") {
-        const repetido = await lerColecao("mb_lancamentos", (q) => (q as ReturnType<typeof sb.from>).eq("registro->>parametro", p.id).eq("registro->>ano", String(ano)).eq("registro->>amostra", txt(l.amostra)));
+        doCaderno = await lerColecao("mb_lancamentos", (q) => (q as ReturnType<typeof sb.from>).eq("registro->>parametro", p.id).eq("registro->>ano", String(ano)));
+        const repetido = doCaderno.filter((x) => txt(x.amostra) === txt(l.amostra));
         if (repetido.length) return json({ erro: `A amostra ${l.amostra} já foi lançada neste caderno. Para mudar, use "Corrigir" no lançamento existente.` }, 409);
       }
 
@@ -245,12 +261,13 @@ Deno.serve(async (req) => {
       const temAlerta = itens.some((i: R) => i.nivel === "alerta");
       if (acao === "lancar") {
         const id = `mbl-${Date.now().toString(36)}${rnd()}`;
+        const numero = await proximoNumero(p.id, ano, doCaderno);
         const reg: R = {
-          id, parametro: p.id, matriz: p.matriz, ano, versao: (versao as R).numero, ...l, resultado, verificacao, conferencia: itens, temAlerta,
+          id, numero, parametro: p.id, matriz: p.matriz, ano, versao: (versao as R).numero, ...l, resultado, verificacao, conferencia: itens, temAlerta,
           status: "AGUARDANDO_APROVACAO", analista: usuario, analistaNome: conta?.nome ?? usuario, lancadoEm: agora, revisao: 0, revisoes: [],
         };
         await gravar("mb_lancamentos", reg);
-        await auditar(usuario, "LANCOU", id, { parametro: p.id, amostra: l.amostra, resultado: (resultado as R).texto, versao: reg.versao });
+        await auditar(usuario, "LANCOU", id, { parametro: p.id, numero, amostra: l.amostra, resultado: (resultado as R).texto, versao: reg.versao });
         return json({ ok: true, lancamento: reg });
       }
       // correção: guarda o valor anterior de cada campo que mudou, volta para aprovação
