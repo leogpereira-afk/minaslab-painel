@@ -48,3 +48,27 @@ export async function conferirRegistroCqa(id) {
   if (!r?.registro?.id) throw new Error("O servidor não confirmou a conferência. Recarregue e confira.");
   return r.registro;
 }
+// Amostras analisadas com um lote do CQA, e os lotes usados numa amostra.
+export const lerUsoCqa = (id) => chamar("cqaUso", { id }).then((r) => r.itens || []);
+export const buscarAmostraCqa = (amostra) => chamar("cqaBuscarAmostra", { amostra });
+// Importação das planilhas do CQA de 2026 (só a direção). Manda em partes pequenas.
+export async function importarCqa(arquivo, aoProgresso = () => {}) {
+  const { finais = [], usos = [] } = arquivo || {};
+  if (!finais.length) throw new Error("Este arquivo não tem registros do CQA para importar.");
+  const partes = [];
+  for (let i = 0; i < finais.length; i += 100) partes.push({ registros: finais.slice(i, i + 100) });
+  let atual = [], tamanho = 0;
+  for (const u of usos) {
+    const t = JSON.stringify(u).length;
+    if (atual.length && (tamanho + t > 400000 || atual.length >= 150)) { partes.push({ usos: atual }); atual = []; tamanho = 0; }
+    atual.push(u); tamanho += t;
+  }
+  if (atual.length) partes.push({ usos: atual });
+  let feitos = 0;
+  for (const p of partes) {
+    await chamar("cqaImportar", p);
+    feitos += 1;
+    aoProgresso(feitos, partes.length);
+  }
+  return { registros: finais.length, usos: usos.length };
+}
