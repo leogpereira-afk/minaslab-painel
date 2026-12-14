@@ -163,7 +163,7 @@ function Provas({ p, valor = {}, onChange }) {
 
 const ICONE = { ok: [CheckCircle2, "text-emerald-700"], erro: [XCircle, "text-red-700"], alerta: [AlertTriangle, "text-amber-700"], pendente: [CircleDashed, "text-slate-400"] };
 
-export default function FormLancamento({ parametro: p, versao, ano, amostras, equipamentos = [], sugestoes = {}, inicial, modo = "lancar", aoFechar, aoGravado }) {
+export default function FormLancamento({ parametro: p, versao, ano, amostras, equipamentos = [], sugestoes = {}, lotesCqa, inicial, modo = "lancar", aoFechar, aoGravado }) {
   const cfg = versao?.config || {};
   const [f, setF] = useState(() => ({ ...VAZIO, ...(inicial || {}) }));
   const [equip, setEquip] = useState("");
@@ -185,7 +185,7 @@ export default function FormLancamento({ parametro: p, versao, ano, amostras, eq
   };
 
   const resultado = calcularTudo(p, cfg, f);
-  const itens = conferir(p, cfg, f, ano);
+  const itens = conferir(p, cfg, f, ano, { lotesCqa });
   const dup = f.duplicata || p.familia === "ENDOTOXINA" ? duplicataDoLancamento(p, cfg, f) : null;
   const temAlerta = itens.some((i) => i.nivel === "alerta");
   const liberado = podeLancar(itens, f.justificativa) && (modo === "lancar" || motivo.trim().length >= MIN_JUSTIFICATIVA);
@@ -250,8 +250,12 @@ export default function FormLancamento({ parametro: p, versao, ano, amostras, eq
           )}
           <div className="grid gap-3 sm:grid-cols-2">
             <Campo rotulo={p.id === "alim-sujidades" ? "Lote do meio" : "Lote do meio *"}>
-              <input className="input h-10 py-1.5" list="mb-lotes" value={f.lotes} onChange={(e) => set("lotes")(e.target.value)} placeholder="Ex.: LAURYL-CQA-041/2026" />
-              <datalist id="mb-lotes">{(sugestoes.lotes || []).map((x) => <option key={x} value={x} />)}</datalist>
+              <input className="input h-10 py-1.5" list="mb-lotes" value={f.lotes} onChange={(e) => set("lotes")(e.target.value)} placeholder="Ex.: MEI LAU 045/2026" />
+              <datalist id="mb-lotes">
+                {(lotesCqa || []).filter((l) => l.tipo === "MEIO" && (l.condicao === "APROVADO") && (!l.validade || l.validade >= String(f.incubadoEm || f.lidoEm || "").slice(0, 10))).map((l) => <option key={l.id} value={l.loteInterno}>{`${l.resumo} · val. ${String(l.validade || "").split("-").reverse().join("/")}${l.situacao === "CONFERIDO" ? "" : " · aguardando conferência"}`}</option>)}
+                {(sugestoes.lotes || []).map((x) => <option key={x} value={x} />)}
+              </datalist>
+              <span className="mt-0.5 block text-[11px] text-slate-500">Lotes liberados no CQA aparecem na lista. Mais de um: separe com “ / ”.</span>
             </Campo>
             {p.familia !== "MEIO" && p.controles !== false && (
               <Campo rotulo="Cepas dos controles">

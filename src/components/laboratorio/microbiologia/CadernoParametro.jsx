@@ -130,7 +130,7 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
       <p className="text-xs text-slate-500">Analista e data/hora são gravados pelo login. O histórico de lançamentos e alterações fica na aba Rastreabilidade.</p>
 
       {form && (
-        <FormLancamento parametro={p} versao={d.versao} ano={ano} amostras={amostras} equipamentos={d.equipamentos} sugestoes={d.sugestoes}
+        <FormLancamento parametro={p} versao={d.versao} ano={ano} amostras={amostras} equipamentos={d.equipamentos} sugestoes={d.sugestoes} lotesCqa={d.lotesCqa}
           inicial={form.inicial} modo={form.modo} aoFechar={() => setForm(null)}
           aoGravado={(l) => gravado(form.modo === "lancar" ? `ID ${l.numero} · resultado da amostra ${l.amostra} lançado: ${l.resultado.texto}. Aguardando aprovação.` : `Lançamento da amostra ${l.amostra} corrigido. Volta para aprovação.`)} />
       )}
