@@ -8,9 +8,11 @@
 //   mb_cadernos    parâmetro + ano (abertos na virada de ano)
 //   mb_lancamentos uma linha do caderno — o RESULTADO É RECALCULADO AQUI, a tela só pré-visualiza
 //   mb_auditoria   trilha: só inserção, nunca alterada nem apagada
+//   cqa_registros  CQA (CQA-LAB-001/005/006/007/008/009/040/068): lotes preparados, cepas, materiais
+//   cqa_lote       reserva do nº do lote interno (chave = lote), para dois preparos não pegarem o mesmo
 //
 // Ações: painel · caderno · verificacoes · lancar · corrigir · aprovar · rastreabilidade · papeis / papeisSalvar
-//        · versaoSalvar · versaoAprovar · abrirAno
+//        · versaoSalvar · versaoAprovar · abrirAno · cqaListar · cqaSalvar · cqaConferir
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
@@ -18,6 +20,7 @@ import {
   filaAmostras, resumoCadernos, titulo, MIN_JUSTIFICATIVA, linhaVerificacao,
 } from "../_shared/mb-regras.mjs";
 import { amostrasDaEntrada } from "../_shared/amostras.mjs";
+import { tipoPorId, limparCqa, conferirCqa, prefixoDo, proximoLote, normLote, resumoCqa, GRUPOS_ESTOQUE } from "../_shared/cqa-regras.mjs";
 
 const U = Deno.env.get("SUPABASE_URL")!;
 const K = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SB_SECRET_KEY")!;
@@ -88,6 +91,19 @@ async function auditar(por: string, acao: string, alvo: string, extra: R = {}) {
   const id = `mba-${Date.now().toString(36)}-${rnd()}`;
   const { error } = await sb.from("ml_registros").insert({ colecao: "mb_auditoria", id, registro: { id, em, por, acao, alvo, ...extra }, apagado: false, atualizado_em: em });
   if (error) throw error;
+}
+
+// Lotes do CQA que os cadernos conferem (lote interno, condição, conferência, validade).
+async function lotesDoCqa(): Promise<R[]> {
+  const regs = await lerColecao("cqa_registros");
+  return regs.filter((r) => txt(r.loteInterno)).map((r) => ({ id: r.id, tipo: r.tipo, loteInterno: r.loteInterno, condicao: r.condicao, situacao: r.situacao, validade: r.validade, resumo: resumoCqa(r) }));
+}
+// Lotes do estoque (Compras › Estoque) dos grupos que o CQA usa.
+async function lotesDoEstoque(): Promise<R[]> {
+  const grupos = new Set(Object.values(GRUPOS_ESTOQUE).flat());
+  const todos = await lerColecao("estoque_lotes");
+  return todos.filter((l) => grupos.has(txt(l.grupo).toUpperCase()) && l.statusGeral !== "Excluído")
+    .map((l) => ({ id: l.id, produto: l.produto, lote: l.lote, fornecedor: l.fornecedor, validade: txt(l.validade).slice(0, 10), codigoID: l.codigoID, grupo: txt(l.grupo).toUpperCase(), unidade: l.unidade }));
 }
 
 async function lerPapeis() {
@@ -198,6 +214,7 @@ Deno.serve(async (req) => {
         // Mais recente em cima (pelo ID da linha do caderno).
         lancamentos: lancs.sort((a, b) => (Number(b.numero) || 0) - (Number(a.numero) || 0) || txt(b.lidoEm).localeCompare(txt(a.lidoEm))),
         sugestoes: { lotes: uniq("lotes"), cepas: uniq("cepas") },
+        lotesCqa: await lotesDoCqa(),
         equipamentos: (equips ?? []).filter((e: R) => e.bloqueado !== true).map((e: R) => ({ codigo: txt(e.codigo).toUpperCase(), nome: e.nome })),
       });
     }
@@ -251,7 +268,7 @@ Deno.serve(async (req) => {
       const versoes = await versoesDe(p.id);
       const versao = antes ? versoes.find((v) => v.numero === antes!.versao) ?? vigente(versoes, txt(l.incubadoEm).slice(0, 10)) : (caderno?.versao ? versoes.find((v) => v.numero === caderno.versao) : null) ?? vigente(versoes, txt(l.incubadoEm).slice(0, 10) || hojeBr());
       const cfg = (versao as R).config as R;
-      const itens = conferir(p, cfg, l, ano);
+      const itens = conferir(p, cfg, l, ano, { lotesCqa: await lotesDoCqa() });
       if (!podeLancar(itens, txt(l.justificativa))) {
         const erros = itens.filter((i: R) => i.nivel === "erro").map((i: R) => i.texto);
         return json({ erro: erros.length ? erros.join(" ") : "Há alerta na conferência: escreva a justificativa.", conferencia: itens }, 400);
@@ -395,6 +412,79 @@ Deno.serve(async (req) => {
       await gravar("mb_versoes", reg);
       await auditar(usuario, "VERSAO_APROVADA", txt(v.id), { parametro: p.id });
       return json({ ok: true, versao: reg });
+    }
+
+    /* ---------------- CQA ---------------- */
+    if (acao === "cqaListar") {
+      const [registros, estoque] = await Promise.all([lerColecao("cqa_registros"), lotesDoEstoque()]);
+      registros.sort((a, b) => txt(b.criadoEm).localeCompare(txt(a.criadoEm)));
+      return json({ ok: true, sou, usuario, hoje: hojeBr(), registros, estoque });
+    }
+
+    if (acao === "cqaSalvar") {
+      if (!(sou.analista || sou.aprovador || sou.qualidade)) return json({ erro: "Para registrar no CQA, a direção precisa marcar você como analista (Microbiologia › Papéis).", semPermissao: true }, 403);
+      const tipo = txt(body.registro?.tipo);
+      if (!tipoPorId(tipo)) return json({ erro: "Tipo de CQA desconhecido." }, 400);
+      const dados = limparCqa(tipo, body.registro ?? {}) as R;
+      const id = txt(body.id);
+      const antes = id ? await lerUm("cqa_registros", id) : null;
+      if (id && !antes) return json({ erro: "Registro do CQA não encontrado." }, 404);
+      if (antes && antes.tipo !== tipo) return json({ erro: "Não dá para trocar o tipo de um registro do CQA." }, 400);
+      const todos = await lerColecao("cqa_registros");
+      // Lote interno: o que a pessoa escreveu, ou o próximo número do prefixo no ano.
+      const prefixo = prefixoDo(dados);
+      const ano = Number(txt(dados.preparadoEm || hojeBr()).slice(0, 4)) || anoAtual();
+      if (!txt(dados.loteInterno) && prefixo) dados.loteInterno = antes?.loteInterno && prefixoDo(antes as R) === prefixo ? antes.loteInterno : proximoLote(todos, prefixo, ano);
+      const erros = conferirCqa(dados);
+      if (erros.length) return json({ erro: erros.join(" "), erros }, 400);
+      const lote = normLote(dados.loteInterno);
+      if (lote && todos.some((r) => r.id !== id && normLote(r.loteInterno) === lote)) return json({ erro: `Já existe um registro com o lote ${dados.loteInterno}.` }, 409);
+      if (!antes) {
+        if (lote) {
+          const { error } = await sb.from("ml_registros").insert({ colecao: "cqa_lote", id: lote, registro: { id: lote, em: agora, por: usuario }, apagado: false, atualizado_em: agora });
+          if (error) return json({ erro: `O lote ${dados.loteInterno} acabou de ser usado por outra pessoa. Abra de novo para pegar o próximo número.` }, 409);
+        }
+        const reg: R = { ...dados, id: `cqa-${Date.now().toString(36)}${rnd()}`, situacao: "AGUARDANDO", preparadoPor: usuario, preparadoPorNome: conta?.nome ?? usuario, criadoEm: agora, revisao: 0, revisoes: [] };
+        await gravar("cqa_registros", reg);
+        await auditar(usuario, "CQA_CRIOU", txt(reg.id), { tipo, lote: reg.loteInterno ?? null, resumo: resumoCqa(reg) });
+        return json({ ok: true, registro: reg });
+      }
+      const conferido = antes.situacao === "CONFERIDO";
+      const autor = antes.preparadoPor === usuario;
+      if (conferido && !(sou.aprovador || sou.qualidade)) return json({ erro: "Registro já conferido: só quem confere (aprovador ou Qualidade) pode alterar.", semPermissao: true }, 403);
+      if (!conferido && !autor && !(sou.aprovador || sou.qualidade)) return json({ erro: "Só quem registrou (ou quem confere) altera este registro.", semPermissao: true }, 403);
+      const motivo = txt(body.motivo);
+      if (conferido && motivo.length < 10) return json({ erro: "Explique o motivo da alteração (mínimo 10 letras): fica na trilha de auditoria." }, 400);
+      if (lote && lote !== normLote(antes.loteInterno)) {
+        const { error } = await sb.from("ml_registros").insert({ colecao: "cqa_lote", id: lote, registro: { id: lote, em: agora, por: usuario }, apagado: false, atualizado_em: agora });
+        if (error) return json({ erro: `O lote ${dados.loteInterno} já está reservado.` }, 409);
+      }
+      const mudou = Object.keys(dados).filter((k) => JSON.stringify(antes[k] ?? "") !== JSON.stringify(dados[k] ?? ""));
+      if (!mudou.length) return json({ erro: "Nada mudou neste registro." }, 400);
+      const reg: R = {
+        ...antes, ...dados,
+        ...(conferido ? { situacao: "AGUARDANDO", conferidoPor: null, conferidoPorNome: null, conferidoEm: null } : {}),
+        revisao: Number(antes.revisao || 0) + 1,
+        revisoes: [...((antes.revisoes as unknown[]) || []), { em: agora, por: usuario, motivo: motivo || null, antes: Object.fromEntries(mudou.map((k) => [k, antes[k] ?? null])) }].slice(-50),
+        alteradoPor: usuario, alteradoEm: agora,
+      };
+      await gravar("cqa_registros", reg);
+      for (const k of mudou) await auditar(usuario, "CQA_ALTEROU", txt(reg.id), { tipo, lote: reg.loteInterno ?? null, campo: k, antes: antes[k] ?? null, depois: dados[k] ?? null, motivo: motivo || null });
+      return json({ ok: true, registro: reg });
+    }
+
+    if (acao === "cqaConferir") {
+      if (!(sou.aprovador || sou.qualidade)) return json({ erro: "Só o aprovador ou a Qualidade confere o CQA.", semPermissao: true }, 403);
+      const reg = await lerUm("cqa_registros", txt(body.id));
+      if (!reg) return json({ erro: "Registro do CQA não encontrado." }, 404);
+      if (reg.situacao === "CONFERIDO") return json({ erro: "Este registro já foi conferido." }, 409);
+      if (!direcao && (reg.preparadoPor === usuario || reg.alteradoPor === usuario)) return json({ erro: "Quem preparou ou alterou o registro não confere o próprio registro." }, 403);
+      const erros = conferirCqa(reg);
+      if (erros.length) return json({ erro: erros.join(" "), erros }, 400);
+      const novo = { ...reg, situacao: "CONFERIDO", conferidoPor: usuario, conferidoPorNome: conta?.nome ?? usuario, conferidoEm: agora };
+      await gravar("cqa_registros", novo);
+      await auditar(usuario, "CQA_CONFERIU", txt(reg.id), { tipo: reg.tipo, lote: reg.loteInterno ?? null, resumo: resumoCqa(reg) });
+      return json({ ok: true, registro: novo });
     }
 
     if (acao === "abrirAno") {

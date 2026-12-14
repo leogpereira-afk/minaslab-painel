@@ -16,6 +16,8 @@
 
 import { amostrasDaEntrada } from "./amostras.mjs";
 
+import { conferirLotesCqa } from "./cqa-regras.mjs";
+
 export const MATRIZES = [
   { id: "AGUA", nome: "Água", tipoEntrada: "ÁGUA" },
   { id: "ALIMENTOS", nome: "Alimentos", tipoEntrada: "ALIMENTO" },
@@ -367,7 +369,8 @@ const horas = (a, b) => (Date.parse(`${b}:00Z`) - Date.parse(`${a}:00Z`)) / 36e5
 const DATA = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 
 // Itens da "Conferência automática". nivel: ok | erro (bloqueia) | alerta (exige justificativa) | pendente (valor a definir).
-export function conferir(p, cfg, l, ano) {
+// ctx.lotesCqa: lotes do CQA (preparo de meios); quando vem, cada lote citado é conferido lá.
+export function conferir(p, cfg, l, ano, ctx = {}) {
   const it = [];
   const add = (id, nivel, texto) => it.push({ id, nivel, texto });
   add("os", l.os ? "ok" : "erro", l.os ? `OS ${l.os}` : "Escolha a OS.");
@@ -401,6 +404,9 @@ export function conferir(p, cfg, l, ano) {
     }
   }
   if (p.id !== "alim-sujidades") add("lotes", String(l.lotes || "").trim() ? "ok" : "erro", String(l.lotes || "").trim() ? "Lote do meio informado" : "Informe o lote do meio.");
+  if (Array.isArray(ctx.lotesCqa) && String(l.lotes || "").trim()) {
+    for (const x of conferirLotesCqa(l.lotes, ctx.lotesCqa, l.incubadoEm || l.lidoEm)) add(`lote:${x.codigo}`, x.nivel, x.texto);
+  }
   const r = calcularTudo(p, cfg, l);
   add("resultado", r.erro ? "erro" : r.conferir ? "alerta" : "ok", r.erro || (r.conferir ? `Resultado ${r.texto}: confirme e justifique.` : `Resultado: ${r.texto}`));
   if (l.duplicata || p.familia === "ENDOTOXINA") {

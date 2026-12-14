@@ -375,3 +375,13 @@ test("POP-062 rev.03: resultado da endotoxina pela sequência Direta → 1/2 →
   assert.equal(VERIFICACOES.ENDOTOXINA.quantitativa, true);
   assert.ok(!vi2(p).aDefinir.includes("regraEndotoxina"));
 });
+
+test("conferência do caderno: lote do meio reprovado no CQA bloqueia; fora do CQA só avisa", () => {
+  const p = par("agua-colif-totais-pa");
+  const lotesCqa = [{ loteInterno: "MEI LAU 045/2026", condicao: "REPROVADO", situacao: "CONFERIDO", validade: "2027-01-01" }];
+  const c = conferir(p, cfg(p.id), { ...base, lotes: "MEI LAU 045/2026" }, 2026, { lotesCqa });
+  assert.equal(podeLancar(c, "justificativa qualquer"), false);
+  const c2 = conferir(p, cfg(p.id), base, 2026, { lotesCqa });
+  assert.equal(c2.find((i) => i.id.startsWith("lote:")).nivel, "pendente");
+  assert.equal(podeLancar(c2, ""), true);
+});
