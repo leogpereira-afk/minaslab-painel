@@ -14,7 +14,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
-  CATALOGO, parametroPorId, versaoInicial, calcular, conferir, podeLancar, duplicataDoLancamento,
+  CATALOGO, parametroPorId, versaoInicial, calcularTudo, conferir, podeLancar, duplicataDoLancamento,
   filaAmostras, resumoCadernos, titulo, MIN_JUSTIFICATIVA, linhaVerificacao,
 } from "../_shared/mb-regras.mjs";
 import { amostrasDaEntrada } from "../_shared/amostras.mjs";
@@ -111,6 +111,10 @@ function entradaDoLancamento(b: R): R {
     parametroFicha: curto(b.parametroFicha, 200),
     incubadoEm: DATA.test(txt(b.incubadoEm)) ? txt(b.incubadoEm) : "", lidoEm: DATA.test(txt(b.lidoEm)) ? txt(b.lidoEm) : "",
     leituras: limparLeituras(b.leituras), duplicata: b.duplicata === true, leiturasDuplicata: b.duplicata === true ? limparLeituras(b.leiturasDuplicata) : null,
+    // segundo resultado (Termotolerantes e E. coli; S. e L. das acidófilas) e provas de confirmação
+    leiturasExtras: limparLeituras(b.leiturasExtras),
+    provas: Object.fromEntries(Object.entries((b.provas && typeof b.provas === "object" ? b.provas : {}) as R).slice(0, 30).map(([k, v]) => [curto(k, 40), curto(v, 40)]).filter(([k, v]) => k && v)),
+    vidrarias: curto(b.vidrarias),
     branco: ["A", "P"].includes(txt(b.branco)) ? txt(b.branco) : "",
     controlePositivo: ["POSITIVO", "NEGATIVO"].includes(txt(b.controlePositivo)) ? txt(b.controlePositivo) : "",
     controleNegativo: ["POSITIVO", "NEGATIVO"].includes(txt(b.controleNegativo)) ? txt(b.controleNegativo) : "",
@@ -118,7 +122,7 @@ function entradaDoLancamento(b: R): R {
     observacao: curto(b.observacao, 1000), justificativa: curto(b.justificativa, 1000),
   };
 }
-const CAMPOS_REVISAO = ["os", "amostra", "incubadoEm", "lidoEm", "leituras", "duplicata", "leiturasDuplicata", "branco", "controlePositivo", "controleNegativo", "cepas", "lotes", "equipamentos", "observacao", "justificativa", "resultado"];
+const CAMPOS_REVISAO = ["os", "amostra", "incubadoEm", "lidoEm", "leituras", "leiturasExtras", "provas", "duplicata", "leiturasDuplicata", "vidrarias", "branco", "controlePositivo", "controleNegativo", "cepas", "lotes", "equipamentos", "observacao", "justificativa", "resultado"];
 const igual = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 Deno.serve(async (req) => {
@@ -236,7 +240,7 @@ Deno.serve(async (req) => {
         const erros = itens.filter((i: R) => i.nivel === "erro").map((i: R) => i.texto);
         return json({ erro: erros.length ? erros.join(" ") : "Há alerta na conferência: escreva a justificativa.", conferencia: itens }, 400);
       }
-      const resultado = calcular(p, cfg, l.leituras as R);
+      const resultado = calcularTudo(p, cfg, l);
       const verificacao = duplicataDoLancamento(p, cfg, l);
       const temAlerta = itens.some((i: R) => i.nivel === "alerta");
       if (acao === "lancar") {

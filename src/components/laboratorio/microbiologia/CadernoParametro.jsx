@@ -2,18 +2,20 @@
 // filtros e a tabela de lançamentos. "+ Lançar resultado" abre o formulário.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Plus, AlertTriangle } from "lucide-react";
+import { ArrowLeft, Plus, AlertTriangle, Download } from "lucide-react";
 import { CarregandoModulo, ErroModulo, Aviso } from "../../ui.jsx";
 import { dataHora } from "../../../lib/laboratorioEntradas.js";
 import { STATUS, FAMILIAS } from "../../../../supabase/functions/_shared/mb-regras.mjs";
 import { lerCaderno } from "../../../services/microbiologia.js";
 import { getSessao } from "../../../lib/sessao.js";
+import { baixarPlanilha } from "../../../lib/planilha.js";
+import { textoLeituras, textoProvas } from "./rotulos.js";
 import FormLancamento from "./FormLancamento.jsx";
 import DetalheLancamento from "./DetalheLancamento.jsx";
 
 const A_DEFINIR = {
   tempoMinHoras: "tempo mínimo de incubação", documento: "código do documento", unidade: "unidade", faixaMin: "faixa contável (mínimo)",
-  faixaMax: "faixa contável (máximo)", tabelaNmp: "tabela NMP", regraEndotoxina: "regra do resultado da endotoxina", limiteRlog: "limite do RLog (confirmar)",
+  faixaMax: "faixa contável (máximo)", tabelaNmp: "tabela NMP", regraEndotoxina: "regra do resultado da endotoxina", limiteRlog: "limite do RLog (confirmar)", regraAtipicas: "regra das colônias atípicas (ISO 9308-1, confirmar)",
 };
 
 export default function CadernoParametro({ parametro, ano, amostras, prefill, voltar, aoMudar }) {
@@ -38,6 +40,28 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
   if (!d) return <CarregandoModulo />;
   const p = d.parametro, cfg = d.versao?.config || {};
   const podeLancar = !d.somenteLeitura && (d.sou.analista || d.sou.aprovador);
+  // Exporta o caderno no formato do formulário: cabeçalho com documento, versão e emissão.
+  const baixar = () => {
+    const hoje = new Date().toLocaleDateString("pt-BR");
+    const col = [["os", "OS"], ["amostra", "Amostra"], ["incubacao", "Incubação"], ["leitura", "Leitura"], ["leituras", "Leituras"], ["resultado", "Resultado"],
+      ["unidade", "Unidade"], ["provas", "Confirmação"], ["branco", "Branco"], ["cp", "Controle +"], ["cn", "Controle −"], ["cepas", "Cepas"], ["lote", "Lote do meio"],
+      ["vidrarias", "Vidrarias"], ["equip", "Equipamentos"], ["duplicata", "Duplicata"], ["obs", "Observação"], ["just", "Justificativa"], ["analista", "Analista"],
+      ["status", "Status"], ["aprovacao", "Aprovação"]];
+    baixarPlanilha({
+      nome: `caderno-${p.id}-${ano}`,
+      titulo: `MinasLab · ${d.titulo} · ${d.versao?.documento || "documento a definir"} · versão ${d.versao?.numero ?? "—"} · emitido em ${hoje}`,
+      colunas: col.map(([chave, rotulo]) => ({ chave, rotulo, tipo: "texto" })),
+      linhas: lista.map((l) => ({
+        os: l.os, amostra: l.amostra, incubacao: l.incubadoEm ? dataHora(l.incubadoEm) : "", leitura: dataHora(l.lidoEm),
+        leituras: p.resultados ? p.resultados.map((x, i) => `${x.rotulo}: ${textoLeituras(i === 0 ? l.leituras : l.leiturasExtras?.[x.id])}`).join(" · ") : textoLeituras(l.leituras),
+        resultado: l.resultado?.texto || "", unidade: cfg.unidade || "", provas: l.provas && Object.keys(l.provas).length ? textoProvas(l.provas, p) : "",
+        branco: l.branco === "A" ? "A" : l.branco === "P" ? "P" : "", cp: l.controlePositivo || "", cn: l.controleNegativo || "", cepas: l.cepas || "", lote: l.lotes || "",
+        vidrarias: l.vidrarias || "", equip: (l.equipamentos || []).join(", "), duplicata: l.verificacao?.parecer || "", obs: l.observacao || "", just: l.justificativa || "",
+        analista: l.analistaNome || l.analista || "", status: STATUS[l.status]?.rotulo || l.status,
+        aprovacao: l.aprovadoPor ? `${l.aprovadoPorNome || l.aprovadoPor} · ${new Date(l.aprovadoEm).toLocaleString("pt-BR")}` : "",
+      })),
+    });
+  };
   const gravado = (texto) => { setForm(null); setAberto(null); setAviso({ tipo: "ok", texto }); carregar(); aoMudar?.(); };
 
   return (
@@ -55,7 +79,10 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
             <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-700">{d.lancamentos.length} lançamento(s)</span>
           </div>
         </div>
-        {podeLancar && <button type="button" className="btn-primary inline-flex items-center gap-1.5" onClick={() => setForm({ modo: "lancar", inicial: null })}><Plus size={15} aria-hidden="true" />Lançar resultado</button>}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-outline inline-flex items-center gap-1.5" disabled={!lista.length} onClick={baixar}><Download size={15} aria-hidden="true" />Baixar caderno</button>
+          {podeLancar && <button type="button" className="btn-primary inline-flex items-center gap-1.5" onClick={() => setForm({ modo: "lancar", inicial: null })}><Plus size={15} aria-hidden="true" />Lançar resultado</button>}
+        </div>
       </div>
       {!!d.versao?.aDefinir?.length && (
         <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
@@ -82,11 +109,11 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
               return (
                 <tr key={l.id} className="cursor-pointer border-t hover:bg-slate-50" onClick={() => setAberto(l)}>
                   <th scope="row" className="px-3 py-2.5 text-left font-semibold"><button type="button" className="text-left hover:underline" onClick={(e) => { e.stopPropagation(); setAberto(l); }}>{l.os} · {l.amostra}</button></th>
-                  <td className="px-3 py-2.5">{dataHora(l.incubadoEm)}</td>
+                  <td className="px-3 py-2.5">{l.incubadoEm ? dataHora(l.incubadoEm) : "—"}</td>
                   <td className="px-3 py-2.5">{dataHora(l.lidoEm)}</td>
                   <td className="px-3 py-2.5 font-semibold">{l.resultado?.texto}</td>
                   <td className="px-3 py-2.5">{l.branco === "P" ? <span className="font-bold text-red-700">com crescimento</span> : l.branco ? "ok" : "—"}</td>
-                  <td className="px-3 py-2.5">{l.controlePositivo ? (l.controlePositivo === "POSITIVO" && l.controleNegativo === "NEGATIVO" ? "C+ ✓ C− ✓" : <span className="font-bold text-red-700">fora</span>) : "—"}</td>
+                  <td className="px-3 py-2.5">{p.controles === false ? "n/a" : l.controlePositivo ? (l.controlePositivo === "POSITIVO" && l.controleNegativo === "NEGATIVO" ? "C+ ✓ C− ✓" : <span className="font-bold text-red-700">fora</span>) : "—"}</td>
                   <td className="px-3 py-2.5">{l.verificacao ? <span className={l.verificacao.parecer === "INACEITÁVEL" ? "font-bold text-red-700" : l.verificacao.alerta ? "text-amber-700" : ""}>{l.verificacao.parecer.toLowerCase()}</span> : "—"}</td>
                   <td className="px-3 py-2.5">{l.analistaNome || l.analista}</td>
                   <td className="px-3 py-2.5"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${st.classe}`}>{st.rotulo}</span>{l.temAlerta && <span className="ml-1 rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">alerta</span>}</td>

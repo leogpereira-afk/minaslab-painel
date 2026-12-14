@@ -38,10 +38,10 @@ export default function Verificacoes({ ano }) {
     nome: `verificacao-${tipo.toLowerCase()}-${matriz.toLowerCase()}-${ano}`,
     titulo: `${v.nome} · ${nomeMatriz(matriz)} · ${ano} (${v.formulario})`,
     colunas: (v.quantitativa
-      ? [["c0", "Data"], ["c1", "Método"], ["c2", "OS"], ["c3", "Amostra"], ["c4", "D1"], ["c5", "D2"], ["c6", "L1"], ["c7", "L2"], ["c8", "RLog"], ["c9", "Limite"], ["c10", "Parecer"], ["c11", "Analista"], ["c12", "Aprovação"]]
-      : [["c0", "Data"], ["c1", "Método"], ["c2", "OS"], ["c3", "Amostra"], ["c4", "D1"], ["c5", "D2"], ["c10", "Parecer"], ["c11", "Analista"], ["c12", "Aprovação"]])
+      ? [["c0", "Data"], ["c1", "Método"], ["c2", "OS"], ["c3", "Amostra"], ["c4", "D1"], ["c5", "D2"], ["c6", "L1"], ["c7", "L2"], ["c8", "RLog"], ["c9", "Limite"], ["c10", "Parecer"], ["c13", "Observação"], ["c11", "Analista"], ["c12", "Aprovação"]]
+      : [["c0", "Data"], ["c1", "Método"], ["c2", "OS"], ["c3", "Amostra"], ["c4", "D1"], ["c5", "D2"], ["c10", "Parecer"], ["c13", "Observação"], ["c11", "Analista"], ["c12", "Aprovação"]])
       .map(([chave, rotulo]) => ({ chave, rotulo, tipo: "texto" })),
-    linhas: lista.map((l) => ({ c0: dataHora(l.data), c1: l.metodo, c2: l.os, c3: l.amostra, c4: num(l.d1), c5: num(l.d2), c6: fmt(l.l1), c7: fmt(l.l2), c8: fmt(l.rlog), c9: l.limite === null ? "a definir" : num(l.limite), c10: l.parecer, c11: l.analista, c12: l.aprovacao })),
+    linhas: lista.map((l) => ({ c0: dataHora(l.data), c1: l.metodo, c2: l.os, c3: l.amostra, c4: num(l.d1), c5: num(l.d2), c6: fmt(l.l1), c7: fmt(l.l2), c8: fmt(l.rlog), c9: l.limite === null ? "a definir" : num(l.limite), c10: l.parecer, c13: l.observacao || "", c11: l.analista, c12: l.aprovacao })),
   });
 
   return (
@@ -74,7 +74,7 @@ export default function Verificacoes({ ano }) {
           <table className="w-full min-w-[980px] text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
-                {["Data", "Método", "OS · amostra", "D1", "D2", ...(v.quantitativa ? ["L1", "L2", "RLog", "Limite"] : []), "Parecer", "Analista", "Aprovação"].map((h) => <th key={h} scope="col" className="px-3 py-2.5 font-semibold">{h}</th>)}
+                {["Data", "Método", "OS · amostra", "D1", "D2", ...(v.quantitativa ? ["L1", "L2", "RLog", "Limite"] : []), "Parecer", "Observação", "Analista", "Aprovação"].map((h) => <th key={h} scope="col" className="px-3 py-2.5 font-semibold">{h}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -95,6 +95,7 @@ export default function Verificacoes({ ano }) {
                     {l.alerta && <span className="ml-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900">alerta</span>}
                     {l.nc && <span className="ml-1 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-800">{l.nc}</span>}
                     {l.motivo && <span className="block text-[11px] text-slate-500">{l.motivo}</span>}</td>
+                  <td className="max-w-[220px] px-3 py-2.5 text-xs text-slate-600">{l.observacao || "—"}</td>
                   <td className="px-3 py-2.5">{l.analista}</td>
                   <td className="px-3 py-2.5">{l.aprovacao || <span className="text-amber-700">aguardando</span>}</td>
                 </tr>

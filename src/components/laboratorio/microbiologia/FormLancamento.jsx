@@ -7,11 +7,11 @@ import { useMemo, useState } from "react";
 import { CheckCircle2, AlertTriangle, XCircle, Clock, CircleDashed, X } from "lucide-react";
 import { Modal } from "../../ui.jsx";
 import { agoraLocal, dataHora } from "../../../lib/laboratorioEntradas.js";
-import { calcular, conferir, podeLancar, duplicataDoLancamento, MIN_JUSTIFICATIVA } from "../../../../supabase/functions/_shared/mb-regras.mjs";
+import { calcularTudo, conferir, podeLancar, duplicataDoLancamento, MIN_JUSTIFICATIVA } from "../../../../supabase/functions/_shared/mb-regras.mjs";
 import { lancarResultado, corrigirResultado } from "../../../services/microbiologia.js";
 
 const VAZIO = {
-  entradaId: "", os: "", amostra: "", parametroFicha: "", incubadoEm: "", lidoEm: "", leituras: {}, duplicata: false, leiturasDuplicata: {},
+  entradaId: "", os: "", amostra: "", parametroFicha: "", incubadoEm: "", lidoEm: "", leituras: {}, leiturasExtras: {}, provas: {}, vidrarias: "", duplicata: false, leiturasDuplicata: {},
   branco: "", controlePositivo: "", controleNegativo: "", cepas: "", lotes: "", equipamentos: [], observacao: "", justificativa: "",
 };
 
@@ -27,7 +27,7 @@ function Opcoes({ valor, opcoes, onChange, rotulo }) {
 }
 const Campo = ({ rotulo, children, className = "" }) => <label className={`block ${className}`}><span className="label">{rotulo}</span>{children}</label>;
 const Numero = ({ valor, onChange, rotulo, min = 0, max }) => (
-  <input type="number" inputMode="numeric" min={min} max={max} className="input h-10 py-1.5" aria-label={rotulo} value={valor ?? ""} onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))} />
+  <input type="number" inputMode="decimal" step="any" min={min} max={max} className="input h-10 py-1.5" aria-label={rotulo} value={valor ?? ""} onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))} />
 );
 const DataHora = ({ rotulo, valor, onChange }) => (
   <Campo rotulo={rotulo}>
@@ -55,6 +55,36 @@ function Leituras({ p, cfg, valor = {}, onChange, rotulo }) {
       <Campo rotulo={`${rotulo ? `${rotulo} · ` : ""}Nº de colônias`}><Numero rotulo="Nº de colônias" valor={valor.colonias} onChange={set("colonias")} /></Campo>
       {cfg.volumeFixo ? <p className="self-end pb-2 text-xs text-slate-500">Contagem direta na placa ({cfg.unidade}).</p>
         : <Campo rotulo="Volume filtrado (mL)"><Numero rotulo="Volume filtrado" valor={valor.volume} onChange={set("volume")} /></Campo>}
+      {p.confirmacao === "atipicas" && rotulo !== "Duplicata" && (
+        <fieldset className="rounded-xl border border-slate-200 p-3 sm:col-span-2">
+          <legend className="px-1 text-xs font-semibold text-slate-600">Colônias atípicas · verificação (em branco se não houver)</legend>
+          <div className="grid grid-cols-3 gap-2">
+            <Campo rotulo="Presuntivas"><Numero rotulo="Atípicas presuntivas" valor={valor.atipicasPresuntivas} onChange={set("atipicasPresuntivas")} /></Campo>
+            <Campo rotulo="A confirmar"><Numero rotulo="Atípicas a confirmar" valor={valor.atipicasAConfirmar} onChange={set("atipicasAConfirmar")} /></Campo>
+            <Campo rotulo="Confirmadas"><Numero rotulo="Atípicas confirmadas" valor={valor.atipicasConfirmadas} onChange={set("atipicasConfirmadas")} /></Campo>
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500">Resultado = (típicas + confirmadas ÷ a confirmar × presuntivas) ÷ volume × 100.</p>
+        </fieldset>
+      )}
+    </div>
+  );
+  if (p.familia === "UFC_DIRETA") return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Campo rotulo={`${rotulo ? `${rotulo} · ` : ""}Contagem (colônias)`}><Numero rotulo={`${rotulo || ""} contagem`} valor={valor.colonias} onChange={set("colonias")} /></Campo>
+      <Campo rotulo="Diluição (1 = direta; 0,1 = 10⁻¹)"><Numero rotulo={`${rotulo || ""} diluição`} valor={valor.diluicao ?? 1} onChange={set("diluicao")} /></Campo>
+    </div>
+  );
+  if (p.familia === "UFC_PLACAS" && p.confirmacao === "coagulase") return (
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-3">
+        {[["tipicasPlaca", "Típicas na placa"], ["tipicasTestadas", "Típicas testadas"], ["tipicasPositivas", "Típicas coagulase +"],
+          ["atipicasPlaca", "Atípicas na placa"], ["atipicasTestadas", "Atípicas testadas"], ["atipicasPositivas", "Atípicas coagulase +"]].map(([k, t]) => (
+          <Campo key={k} rotulo={t}><Numero rotulo={`${rotulo || ""} ${t}`} valor={valor[k]} onChange={set(k)} /></Campo>
+        ))}
+        <Campo rotulo="Volume (mL)"><Numero rotulo={`${rotulo || ""} volume`} valor={valor.volume ?? cfg.volume ?? 1} onChange={set("volume")} /></Campo>
+        <Campo rotulo="Diluição"><Numero rotulo={`${rotulo || ""} diluição`} valor={valor.diluicao ?? 1} onChange={set("diluicao")} /></Campo>
+      </div>
+      <p className="text-[11px] text-slate-500">Confirmadas = positivas ÷ testadas × na placa (típicas + atípicas); resultado = confirmadas ÷ (volume × diluição).</p>
     </div>
   );
   if (p.familia === "UFC_PLACAS") {
@@ -81,7 +111,8 @@ function Leituras({ p, cfg, valor = {}, onChange, rotulo }) {
   if (p.familia === "NMP") {
     const s = valor.series || ["", "", ""];
     return (
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Campo rotulo="Diluição inicial (mL)"><Numero rotulo={`${rotulo || ""} diluição inicial`} valor={valor.diluicao ?? cfg.nmpVolumeBase ?? 10} onChange={(v) => onChange({ ...valor, diluicao: v })} /></Campo>
         {[0, 1, 2].map((i) => (
           <Campo key={i} rotulo={`${rotulo ? `${rotulo} · ` : ""}${i + 1}ª série (tubos +)`}>
             <Numero rotulo={`${i + 1}ª série`} max={5} valor={s[i]} onChange={(v) => onChange({ ...valor, series: s.map((x, k) => (k === i ? v : x)) })} />
@@ -111,6 +142,25 @@ function Leituras({ p, cfg, valor = {}, onChange, rotulo }) {
   return null;
 }
 
+// Provas de confirmação e registros extras do caderno (TSI, catalase, hemólise…).
+function Provas({ p, valor = {}, onChange }) {
+  if (!p.provas?.length) return null;
+  return (
+    <fieldset className="rounded-xl border border-slate-200 p-3">
+      <legend className="px-1 text-xs font-bold uppercase tracking-wide text-slate-500">Confirmação</legend>
+      <div className="flex flex-wrap gap-x-5 gap-y-3">
+        {p.provas.map((x) => (
+          <Campo key={x.id} rotulo={x.rotulo}>
+            {x.numero
+              ? <input type="number" className="input h-10 w-32 py-1.5" aria-label={x.rotulo} value={valor[x.id] ?? ""} onChange={(e) => onChange({ ...valor, [x.id]: e.target.value })} />
+              : <Opcoes rotulo={x.rotulo} valor={valor[x.id]} onChange={(v) => onChange({ ...valor, [x.id]: v })} opcoes={x.opcoes} />}
+          </Campo>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 const ICONE = { ok: [CheckCircle2, "text-emerald-700"], erro: [XCircle, "text-red-700"], alerta: [AlertTriangle, "text-amber-700"], pendente: [CircleDashed, "text-slate-400"] };
 
 export default function FormLancamento({ parametro: p, versao, ano, amostras, equipamentos = [], sugestoes = {}, inicial, modo = "lancar", aoFechar, aoGravado }) {
@@ -134,7 +184,7 @@ export default function FormLancamento({ parametro: p, versao, ano, amostras, eq
     setF((x) => ({ ...x, entradaId: a?.entradaId || "", os: a?.os || "", amostra: a?.numero || "", codigoAmostra: a?.codigo || "" }));
   };
 
-  const resultado = calcular(p, cfg, f.leituras);
+  const resultado = calcularTudo(p, cfg, f);
   const itens = conferir(p, cfg, f, ano);
   const dup = f.duplicata || p.familia === "ENDOTOXINA" ? duplicataDoLancamento(p, cfg, f) : null;
   const temAlerta = itens.some((i) => i.nivel === "alerta");
@@ -164,36 +214,46 @@ export default function FormLancamento({ parametro: p, versao, ano, amostras, eq
               </select>
               {f.parametroFicha && <span className="mt-1 block text-[11px] text-slate-500">Ensaio da ficha: {f.parametroFicha}</span>}
             </Campo>
-            <DataHora rotulo="Incubação *" valor={f.incubadoEm} onChange={set("incubadoEm")} />
+            {p.incubacao !== false && <DataHora rotulo="Incubação *" valor={f.incubadoEm} onChange={set("incubadoEm")} />}
             <DataHora rotulo="Leitura *" valor={f.lidoEm} onChange={set("lidoEm")} />
           </div>
 
           <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3">
             <legend className="px-1 text-xs font-bold uppercase tracking-wide text-slate-500">Leituras</legend>
-            <Leituras p={p} cfg={cfg} valor={f.leituras} onChange={set("leituras")} />
+            {p.resultados ? p.resultados.map((x, i) => (
+              <div key={x.id} className="space-y-2">
+                <p className="text-xs font-semibold text-slate-700">{x.rotulo}</p>
+                {i === 0
+                  ? <Leituras p={p} cfg={cfg} rotulo={x.rotulo} valor={f.leituras} onChange={set("leituras")} />
+                  : <Leituras p={p} cfg={cfg} rotulo={x.rotulo} valor={f.leiturasExtras?.[x.id]} onChange={(v) => setF((y) => ({ ...y, leiturasExtras: { ...(y.leiturasExtras || {}), [x.id]: v } }))} />}
+              </div>
+            )) : <Leituras p={p} cfg={cfg} valor={f.leituras} onChange={set("leituras")} />}
             {p.familia !== "ENDOTOXINA" && (
               <label className="flex min-h-[40px] items-center gap-2 text-sm">
                 <input type="checkbox" className="h-4 w-4 accent-teal-700" checked={f.duplicata} onChange={(e) => set("duplicata")(e.target.checked)} />
                 Amostra em duplicata (gera a verificação {p.familia === "PA" || p.familia === "MEIO" ? "P/A" : "do RLog"} automaticamente)
               </label>
             )}
-            {f.duplicata && p.familia !== "UFC_PLACAS" && <Leituras p={p} cfg={cfg} rotulo="Duplicata" valor={f.leiturasDuplicata} onChange={set("leiturasDuplicata")} />}
-            {f.duplicata && p.familia === "UFC_PLACAS" && <p className="text-xs text-slate-500">A duplicata usa as duas placas da primeira diluição (D1 e D2), sem redigitar.</p>}
+            {f.duplicata && (p.familia !== "UFC_PLACAS" || p.confirmacao === "coagulase") && <Leituras p={p} cfg={cfg} rotulo="Duplicata" valor={f.leiturasDuplicata} onChange={set("leiturasDuplicata")} />}
+            {f.duplicata && p.familia === "UFC_PLACAS" && p.confirmacao !== "coagulase" && <p className="text-xs text-slate-500">A duplicata usa as duas placas da primeira diluição (D1 e D2), sem redigitar.</p>}
           </fieldset>
+          <Provas p={p} valor={f.provas} onChange={set("provas")} />
 
-          {p.familia !== "MEIO" && (
+          {p.familia !== "MEIO" && (p.branco !== false || p.controles !== false) && (
             <div className="flex flex-wrap gap-x-6 gap-y-3">
-              <Campo rotulo="Branco *"><Opcoes rotulo="Branco" valor={f.branco} onChange={set("branco")} opcoes={[["A", "Sem crescimento"], ["P", "Com crescimento"]]} /></Campo>
+              {p.branco !== false && <Campo rotulo="Branco *"><Opcoes rotulo="Branco" valor={f.branco} onChange={set("branco")} opcoes={[["A", "Sem crescimento"], ["P", "Com crescimento"]]} /></Campo>}
+              {p.controles !== false && <>
               <Campo rotulo="Controle positivo *"><Opcoes rotulo="Controle positivo" valor={f.controlePositivo} onChange={set("controlePositivo")} opcoes={[["POSITIVO", "Positivo"], ["NEGATIVO", "Negativo"]]} /></Campo>
               <Campo rotulo="Controle negativo *"><Opcoes rotulo="Controle negativo" valor={f.controleNegativo} onChange={set("controleNegativo")} opcoes={[["NEGATIVO", "Negativo"], ["POSITIVO", "Positivo"]]} /></Campo>
+              </>}
             </div>
           )}
           <div className="grid gap-3 sm:grid-cols-2">
-            <Campo rotulo="Lote do meio *">
+            <Campo rotulo={p.id === "alim-sujidades" ? "Lote do meio" : "Lote do meio *"}>
               <input className="input h-10 py-1.5" list="mb-lotes" value={f.lotes} onChange={(e) => set("lotes")(e.target.value)} placeholder="Ex.: LAURYL-CQA-041/2026" />
               <datalist id="mb-lotes">{(sugestoes.lotes || []).map((x) => <option key={x} value={x} />)}</datalist>
             </Campo>
-            {p.familia !== "MEIO" && (
+            {p.familia !== "MEIO" && p.controles !== false && (
               <Campo rotulo="Cepas dos controles">
                 <input className="input h-10 py-1.5" list="mb-cepas" value={f.cepas} onChange={(e) => set("cepas")(e.target.value)} placeholder="Ex.: P: E. coli MRCEL2-11 · N: S. aureus MRCSA3-03" />
                 <datalist id="mb-cepas">{(sugestoes.cepas || []).map((x) => <option key={x} value={x} />)}</datalist>
@@ -212,7 +272,8 @@ export default function FormLancamento({ parametro: p, versao, ano, amostras, eq
                 <button type="button" className="btn-outline h-9 px-2.5 text-xs" onClick={() => { const c = equip.trim().toUpperCase(); if (c && !f.equipamentos.includes(c)) set("equipamentos")([...f.equipamentos, c]); setEquip(""); }}>Adicionar</button>
               </div>
             </div>
-            <Campo rotulo="Observação" className="sm:col-span-2"><input className="input h-10 py-1.5" value={f.observacao} onChange={(e) => set("observacao")(e.target.value)} placeholder="Opcional" /></Campo>
+            <Campo rotulo="Vidrarias"><input className="input h-10 py-1.5" value={f.vidrarias || ""} onChange={(e) => set("vidrarias")(e.target.value)} placeholder="Ex.: PR002 / PR003" /></Campo>
+            <Campo rotulo="Observação"><input className="input h-10 py-1.5" value={f.observacao} onChange={(e) => set("observacao")(e.target.value)} placeholder="Opcional" /></Campo>
             {temAlerta && (
               <Campo rotulo="Justificativa do alerta *" className="sm:col-span-2">
                 <textarea className="input min-h-[64px] py-2" value={f.justificativa} onChange={(e) => set("justificativa")(e.target.value)} placeholder="O que aconteceu e o que foi feito (mínimo 10 letras)" />
@@ -255,9 +316,9 @@ export default function FormLancamento({ parametro: p, versao, ano, amostras, eq
           <dl className="grid grid-cols-[130px_1fr] gap-x-3 gap-y-2 rounded-xl border border-slate-100 bg-slate-50 p-4 text-sm">
             <dt className="text-slate-500">OS · amostra</dt><dd className="font-semibold">{f.os} · {f.amostra}</dd>
             <dt className="text-slate-500">Resultado</dt><dd className="font-bold text-teal-800">{resultado.texto} {cfg.unidade || ""}</dd>
-            {p.familia !== "MEIO" && <><dt className="text-slate-500">Branco</dt><dd>{f.branco === "A" ? "Sem crescimento" : "Com crescimento"}</dd>
-              <dt className="text-slate-500">Controles</dt><dd>C+ {String(f.controlePositivo).toLowerCase()} · C− {String(f.controleNegativo).toLowerCase()}</dd></>}
-            <dt className="text-slate-500">Incubação → leitura</dt><dd>{dataHora(f.incubadoEm)} → {dataHora(f.lidoEm)}</dd>
+            {p.familia !== "MEIO" && p.branco !== false && <><dt className="text-slate-500">Branco</dt><dd>{f.branco === "A" ? "Sem crescimento" : "Com crescimento"}</dd></>}
+            {p.familia !== "MEIO" && p.controles !== false && <><dt className="text-slate-500">Controles</dt><dd>C+ {String(f.controlePositivo).toLowerCase()} · C− {String(f.controleNegativo).toLowerCase()}</dd></>}
+            <dt className="text-slate-500">{p.incubacao === false ? "Leitura" : "Incubação → leitura"}</dt><dd>{p.incubacao === false ? dataHora(f.lidoEm) : `${dataHora(f.incubadoEm)} → ${dataHora(f.lidoEm)}`}</dd>
             {dup && <><dt className="text-slate-500">Duplicata</dt><dd>{dup.parecer}</dd></>}
             {modo === "corrigir" && <><dt className="text-slate-500">Motivo</dt><dd>{motivo}</dd></>}
           </dl>

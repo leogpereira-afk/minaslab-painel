@@ -28,6 +28,7 @@ export const matrizDoTipo = (tipo) => MATRIZES.find((m) => m.tipoEntrada && m.ti
 export const FAMILIAS = {
   UFC_FILTRACAO: "Contagem UFC (colônias / volume)",
   UFC_PLACAS: "Contagem UFC em placas (diluições, ISO 7218)",
+  UFC_DIRETA: "Contagem UFC direta × diluição",
   NMP: "NMP (tabela)",
   PA: "Presença / Ausência",
   ENDOTOXINA: "Endotoxina (LAL)",
@@ -41,23 +42,45 @@ export const QUALITATIVAS = ["PA", "MEIO"];
 const CT = ["coliformes totais", "coliformes a 35"];
 const TT = ["coliformes termotolerantes", "termotolerantes", "coliformes a 45"];
 const EC = ["escherichia coli", "e. coli", "e.coli", "ecoli"];
-const P = (matriz, id, nome, familia, extra = {}) => ({ id, matriz, nome, familia, chaves: [], documento: "", ...extra });
+// Por padrão o lançamento tem incubação, branco e controles (positivo e negativo);
+// os cadernos que não têm essas colunas na planilha desligam aqui.
+const P = (matriz, id, nome, familia, extra = {}) => ({
+  id, matriz, nome, familia, chaves: [], documento: "", controles: true, incubacao: true, branco: true, provas: [], resultados: null, soma: false, confirmacao: null, ...extra,
+});
+
+// Provas e registros de confirmação que as planilhas têm em colunas próprias.
+const PN = [["P", "Positivo"], ["N", "Negativo"]];
+export const PROVAS_PADRAO = {
+  suspeitas: { id: "suspeitas", rotulo: "Colônias suspeitas", opcoes: [["P", "Presença"], ["A", "Ausência"]] },
+  tsi: { id: "tsi", rotulo: "TSI", opcoes: PN }, ureia: { id: "ureia", rotulo: "Ureia", opcoes: PN }, lisina: { id: "lisina", rotulo: "L-Lisina", opcoes: PN },
+  galactosidase: { id: "galactosidase", rotulo: "β-Galactosidase", opcoes: PN }, indol: { id: "indol", rotulo: "Indol", opcoes: PN },
+  aglutinacao: { id: "aglutinacao", rotulo: "Soro aglutinação H-O", opcoes: PN },
+  hemolise: { id: "hemolise", rotulo: "Hemólise", opcoes: PN }, ramnose: { id: "ramnose", rotulo: "Ácido de ramnose", opcoes: PN }, xilose: { id: "xilose", rotulo: "Ácido de xilose", opcoes: PN },
+  campSaureus: { id: "campSaureus", rotulo: "CAMP · S. aureus", opcoes: PN }, campRequi: { id: "campRequi", rotulo: "CAMP · R. equi", opcoes: PN },
+  oxidase: { id: "oxidase", rotulo: "Oxidase", opcoes: PN }, fermentacao: { id: "fermentacao", rotulo: "Fermentação", opcoes: PN },
+  catalase: { id: "catalase", rotulo: "Catalase", opcoes: PN }, gram: { id: "gram", rotulo: "Coloração de Gram", opcoes: PN },
+  preAquecimento: { id: "preAquecimento", rotulo: "Temperatura de pré-aquecimento (°C)", numero: true },
+  deteccao: { id: "deteccao", rotulo: "Detecção (P/A)", opcoes: [["P", "Presença"], ["A", "Ausência"]] },
+};
+const pv = (...ids) => ids.map((i) => PROVAS_PADRAO[i]);
+const SALMONELLA = pv("suspeitas", "tsi", "ureia", "lisina", "galactosidase", "indol", "aglutinacao");
+const SEM_CTL = { controles: false };
 
 export const CATALOGO = [
   P("AGUA", "agua-colif-totais-pa", "Coliformes Totais P/A", "PA", { chaves: CT }),
   P("AGUA", "agua-colif-termo-pa", "Coliformes Termotolerantes P/A", "PA", { chaves: TT }),
   P("AGUA", "agua-ecoli-pa", "E. coli P/A", "PA", { chaves: EC }),
   P("AGUA", "agua-ctb", "Contagem Total de Bactérias", "UFC_PLACAS", { chaves: ["contagem total de bacterias", "bacterias heterotroficas", "contagem de heterotroficas", "contagem padrao em placas"], documento: "CDA-MB" }),
-  P("AGUA", "agua-colif-totais-ufc", "Coliformes Totais UFC", "UFC_FILTRACAO", { chaves: CT }),
-  P("AGUA", "agua-colif-termo-ufc", "Coliformes Termotolerantes UFC", "UFC_FILTRACAO", { chaves: TT }),
+  P("AGUA", "agua-colif-totais-ufc", "Coliformes Totais UFC", "UFC_FILTRACAO", { chaves: CT, confirmacao: "atipicas" }),
+  P("AGUA", "agua-colif-termo-ufc", "Coliformes Termotolerantes UFC", "UFC_FILTRACAO", { chaves: TT, confirmacao: "atipicas" }),
   P("AGUA", "agua-ecoli-ufc", "E. coli UFC", "UFC_FILTRACAO", { chaves: EC }),
-  P("AGUA", "agua-pseudomonas-ufc", "Pseudomonas UFC", "UFC_FILTRACAO", { chaves: ["pseudomonas"] }),
+  P("AGUA", "agua-pseudomonas-ufc", "Pseudomonas UFC", "UFC_FILTRACAO", { chaves: ["pseudomonas"], provas: pv("oxidase") }),
   P("AGUA", "agua-pseudomonas-pa", "Pseudomonas P/A", "PA", { chaves: ["pseudomonas"] }),
-  P("AGUA", "agua-estreptococos", "Estreptococos fecais", "UFC_FILTRACAO", { chaves: ["estreptococos", "enterococos"] }),
+  P("AGUA", "agua-estreptococos", "Estreptococos fecais", "UFC_FILTRACAO", { chaves: ["estreptococos", "enterococos"], provas: pv("catalase", "gram") }),
   P("AGUA", "agua-esporos", "Esporos de bactérias aeróbias", "UFC_FILTRACAO", { chaves: ["esporos"], unidade: "UFC/mL", fator: 1 }),
   P("AGUA", "agua-clostridium", "Clostridium", "UFC_FILTRACAO", { chaves: ["clostridium", "clostridios"] }),
-  P("AGUA", "agua-staphylococcus", "Staphylococcus", "UFC_PLACAS", { chaves: ["staphylococcus", "estafilococos"] }),
-  P("AGUA", "agua-salmonella", "Salmonella", "PA", { chaves: ["salmonella"] }),
+  P("AGUA", "agua-staphylococcus", "Staphylococcus", "UFC_PLACAS", { chaves: ["staphylococcus", "estafilococos"], confirmacao: "coagulase", ...SEM_CTL }),
+  P("AGUA", "agua-salmonella", "Salmonella", "PA", { chaves: ["salmonella"], provas: SALMONELLA }),
   P("AGUA", "agua-colif-totais-nmp", "Coliformes Totais NMP", "NMP", { chaves: CT }),
   P("AGUA", "agua-colif-termo-nmp", "Coliformes Termotolerantes NMP", "NMP", { chaves: TT }),
   P("AGUA", "agua-ecoli-nmp", "E. coli NMP", "NMP", { chaves: EC }),
@@ -65,31 +88,34 @@ export const CATALOGO = [
 
   P("ALIMENTOS", "alim-colif-totais-pa", "Coliformes Totais P/A", "PA", { chaves: CT }),
   P("ALIMENTOS", "alim-colif-termo-pa", "Coliformes Termotolerantes P/A", "PA", { chaves: TT }),
-  P("ALIMENTOS", "alim-colif-totais-ufc", "Coliformes Totais UFC", "UFC_PLACAS", { chaves: CT }),
-  P("ALIMENTOS", "alim-termo-ecoli-ufc", "Termotolerantes e E. coli UFC", "UFC_PLACAS", { chaves: [...TT, ...EC] }),
-  P("ALIMENTOS", "alim-bacillus", "Bacillus cereus", "UFC_PLACAS", { chaves: ["bacillus"] }),
-  P("ALIMENTOS", "alim-mesofilos", "Mesófilos", "UFC_PLACAS", { chaves: ["mesofilos", "aerobios mesofilos"] }),
-  P("ALIMENTOS", "alim-staphylococcus", "Staphylococcus coagulase positiva", "UFC_PLACAS", { chaves: ["staphylococcus", "estafilococos"] }),
-  P("ALIMENTOS", "alim-bolores", "Bolores e leveduras", "UFC_PLACAS", { chaves: ["bolores", "leveduras"] }),
-  P("ALIMENTOS", "alim-salmonella", "Salmonella", "PA", { chaves: ["salmonella"] }),
-  P("ALIMENTOS", "alim-listeria", "Listeria monocytogenes", "PA", { chaves: ["listeria"] }),
-  P("ALIMENTOS", "alim-enterobacterias", "Enterobactérias", "UFC_PLACAS", { chaves: ["enterobacter"] }),
-  P("ALIMENTOS", "alim-ecoli-ufc", "E. coli UFC", "UFC_PLACAS", { chaves: EC }),
-  P("ALIMENTOS", "alim-ecoli-pa", "E. coli P/A", "PA", { chaves: EC }),
-  P("ALIMENTOS", "alim-sujidades", "Sujidades", "PA", { chaves: ["sujidades", "materias estranhas"] }),
-  P("ALIMENTOS", "alim-acidofilas", "Bactérias acidófilas", "UFC_PLACAS", { chaves: ["acidofilas", "acidofilicas"] }),
+  P("ALIMENTOS", "alim-colif-totais-ufc", "Coliformes Totais UFC", "UFC_DIRETA", { chaves: CT, ...SEM_CTL }),
+  P("ALIMENTOS", "alim-termo-ecoli-ufc", "Termotolerantes e E. coli UFC", "UFC_DIRETA", { chaves: [...TT, ...EC], ...SEM_CTL,
+    resultados: [{ id: "termo", rotulo: "Termotolerantes" }, { id: "ecoli", rotulo: "E. coli" }] }),
+  P("ALIMENTOS", "alim-bacillus", "Bacillus cereus", "UFC_DIRETA", { chaves: ["bacillus"], provas: pv("hemolise"), ...SEM_CTL }),
+  P("ALIMENTOS", "alim-mesofilos", "Mesófilos", "UFC_DIRETA", { chaves: ["mesofilos", "aerobios mesofilos"], ...SEM_CTL }),
+  P("ALIMENTOS", "alim-staphylococcus", "Staphylococcus coagulase positiva", "UFC_PLACAS", { chaves: ["staphylococcus", "estafilococos"], confirmacao: "coagulase", ...SEM_CTL }),
+  P("ALIMENTOS", "alim-bolores", "Bolores e leveduras", "UFC_PLACAS", { chaves: ["bolores", "leveduras"], ...SEM_CTL }),
+  P("ALIMENTOS", "alim-salmonella", "Salmonella", "PA", { chaves: ["salmonella"], provas: SALMONELLA, ...SEM_CTL }),
+  P("ALIMENTOS", "alim-listeria", "Listeria monocytogenes", "PA", { chaves: ["listeria"], provas: pv("suspeitas", "hemolise", "ramnose", "xilose", "campSaureus", "campRequi"), ...SEM_CTL }),
+  P("ALIMENTOS", "alim-enterobacterias", "Enterobactérias", "UFC_DIRETA", { chaves: ["enterobacter"], provas: pv("oxidase", "fermentacao"), ...SEM_CTL }),
+  P("ALIMENTOS", "alim-ecoli-ufc", "E. coli UFC", "UFC_PLACAS", { chaves: EC, ...SEM_CTL }),
+  P("ALIMENTOS", "alim-ecoli-pa", "E. coli P/A", "PA", { chaves: EC, provas: pv("preAquecimento"), ...SEM_CTL }),
+  P("ALIMENTOS", "alim-sujidades", "Sujidades", "PA", { chaves: ["sujidades", "materias estranhas"], ...SEM_CTL, incubacao: false, branco: false }),
+  P("ALIMENTOS", "alim-acidofilas", "Bactérias acidófilas", "UFC_PLACAS", { chaves: ["acidofilas", "acidofilicas"], ...SEM_CTL, soma: true,
+    resultados: [{ id: "s", rotulo: "S. thermophilus" }, { id: "l", rotulo: "Lactobacillus" }] }),
   P("ALIMENTOS", "alim-pseudomonas-ufc", "Pseudomonas UFC", "UFC_FILTRACAO", { chaves: ["pseudomonas"] }),
-  P("ALIMENTOS", "alim-estreptococos", "Estreptococos fecais", "UFC_FILTRACAO", { chaves: ["estreptococos", "enterococos"] }),
+  P("ALIMENTOS", "alim-estreptococos", "Estreptococos fecais", "UFC_FILTRACAO", { chaves: ["estreptococos", "enterococos"], provas: pv("catalase", "gram"), ...SEM_CTL }),
   P("ALIMENTOS", "alim-clostridium", "Clostridium", "UFC_FILTRACAO", { chaves: ["clostridium", "clostridios"] }),
-  P("ALIMENTOS", "alim-colif-totais-nmp", "Coliformes Totais NMP", "NMP", { chaves: CT }),
-  P("ALIMENTOS", "alim-termo-ecoli-nmp", "Termotolerantes e E. coli NMP", "NMP", { chaves: [...TT, ...EC] }),
+  P("ALIMENTOS", "alim-colif-totais-nmp", "Coliformes Totais NMP", "NMP", { chaves: CT, provas: pv("deteccao"), ...SEM_CTL }),
+  P("ALIMENTOS", "alim-termo-ecoli-nmp", "Termotolerantes e E. coli NMP", "NMP", { chaves: [...TT, ...EC], ...SEM_CTL,
+    resultados: [{ id: "termo", rotulo: "Termotolerantes" }, { id: "ecoli", rotulo: "E. coli" }] }),
 
   P("AR", "ar-ctb", "Contagem Total de Bactérias", "UFC_PLACAS", { chaves: ["contagem total de bacterias", "bacterias heterotroficas", "contagem de bacterias"], documento: "CDA-MB-003 Rev. 01" }),
-  P("AR", "ar-bolores", "Bolores e leveduras", "UFC_FILTRACAO", { chaves: ["bolores", "leveduras", "fungos"], documento: "CDA-MBMA-001 Rev. 00", unidade: "UFC/placa", fator: 1, volumeFixo: 1 }),
-  P("AR", "ar-colif-totais", "Coliformes Totais", "UFC_FILTRACAO", { chaves: CT, documento: "CDA-MBMA-002 Rev. 00", unidade: "UFC/placa", fator: 1, volumeFixo: 1 }),
+  P("AR", "ar-bolores", "Bolores e leveduras", "UFC_FILTRACAO", { chaves: ["bolores", "leveduras", "fungos"], documento: "CDA-MBMA-001 Rev. 00", unidade: "UFC/placa", fator: 1, volumeFixo: 1, ...SEM_CTL }),
+  P("AR", "ar-colif-totais", "Coliformes Totais", "UFC_FILTRACAO", { chaves: CT, documento: "CDA-MBMA-002 Rev. 00", unidade: "UFC/placa", fator: 1, volumeFixo: 1, ...SEM_CTL }),
 
   ...["TSA", "Ágar Sabouraud", "Ágar AMS", "Ágar CET", "Ágar MacConkey", "m-PAC Ágar", "Plate Count Ágar", "Ágar XLD", "Ágar VRBG"].map((nome) =>
-    P("MEIOS", `meios-${nome.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`, nome, "MEIO", { documento: "FM-LAB-029" })),
+    P("MEIOS", `meios-${nome.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`, nome, "MEIO", { documento: "FM-LAB-029", ...SEM_CTL, branco: false })),
 ];
 export const parametroPorId = (id) => CATALOGO.find((p) => p.id === id) || null;
 
@@ -99,6 +125,7 @@ const unidadePadrao = (p) => p.unidade || (
   p.familia === "NMP" ? (p.matriz === "ALIMENTOS" ? "NMP/g" : "NMP/100 mL")
     : p.familia === "ENDOTOXINA" ? "EU/mL"
       : p.familia === "UFC_FILTRACAO" ? (p.matriz === "ALIMENTOS" ? "UFC/g" : "UFC/100 mL")
+        : p.familia === "UFC_DIRETA" ? "UFC/g"
         : p.familia === "UFC_PLACAS" ? (p.matriz === "ALIMENTOS" ? "UFC/g" : p.matriz === "AR" ? "UFC" : "UFC/mL") : "");
 
 // Versão 1 de cada parâmetro: o que a planilha de 2026 fazia (corrigido) + o que falta definir.
@@ -110,7 +137,8 @@ export function versaoInicial(p) {
   if (p.matriz === "AR") aDefinir.push("unidade");
   if (p.familia === "UFC_FILTRACAO") { config.fator = p.fator ?? 100; if (p.volumeFixo) config.volumeFixo = p.volumeFixo; }
   if (p.familia === "UFC_PLACAS") { config.faixaMin = 10; config.faixaMax = 300; config.volume = 1; config.diluicoes = [1, 0.1]; aDefinir.push("faixaMin", "faixaMax"); }
-  if (p.familia === "NMP") { config.tabelaNmp = null; aDefinir.push("tabelaNmp"); }
+  if (p.familia === "NMP") { config.tabelaNmp = null; config.nmpVolumeBase = 10; aDefinir.push("tabelaNmp"); }
+  if (p.confirmacao === "atipicas") aDefinir.push("regraAtipicas");
   if (p.familia === "ENDOTOXINA") { config.sensibilidade = 0.125; config.diluicoesLal = ["Direta", "1/2", "1/3"]; aDefinir.push("regraEndotoxina"); }
   const tipoLimite = p.familia === "NMP" ? "NMP" : p.familia === "ENDOTOXINA" ? "ENDOTOXINA" : p.familia.startsWith("UFC") ? "UFC" : null;
   if (tipoLimite) { config.limiteRlog = LIMITE_PLANILHA[p.matriz]?.[tipoLimite] ?? null; aDefinir.push("limiteRlog"); }
@@ -144,11 +172,26 @@ export function calcular(p, cfg, l = {}) {
       const c = num(l.colonias), v = cfg.volumeFixo ?? num(l.volume);
       if (c === null || c < 0) return erro("Informe o nº de colônias.");
       if (!v || v <= 0) return erro("Informe o volume (mL).");
-      if (c === 0) return { texto: lqTexto(cfg), menorQueLq: true };
-      const valor = (c / v) * (cfg.fator ?? 100);
+      // Coliformes UFC (Água): típicas + atípicas confirmadas = confirmadas ÷ a confirmar × presuntivas.
+      let atip = 0;
+      if (p.confirmacao === "atipicas" && num(l.atipicasPresuntivas)) {
+        const conf = num(l.atipicasConfirmadas), aConf = num(l.atipicasAConfirmar), pres = num(l.atipicasPresuntivas);
+        if (conf === null || !aConf || aConf <= 0 || conf > aConf) return erro("Atípicas: informe confirmadas e a confirmar (confirmadas ≤ a confirmar).");
+        atip = (conf / aConf) * pres;
+      }
+      if (c + atip === 0) return { texto: lqTexto(cfg), menorQueLq: true };
+      const valor = Math.round(((c + atip) / v) * (cfg.fator ?? 100) * 1e6) / 1e6;
       return { valor, texto: formatar(valor) };
     }
-    case "UFC_PLACAS": return placas(cfg, l);
+    case "UFC_DIRETA": {
+      const c = num(l.colonias), d = num(l.diluicao) ?? 1;
+      if (c === null || c < 0) return erro("Informe a contagem.");
+      if (!d || d <= 0) return erro("Informe a diluição.");
+      if (c === 0) return { texto: lqTexto(cfg), menorQueLq: true };
+      const valor = Math.round((c / d) * 1e6) / 1e6;
+      return { valor, texto: formatar(valor) };
+    }
+    case "UFC_PLACAS": return p.confirmacao === "coagulase" ? coagulase(cfg, l) : placas(cfg, l);
     case "NMP": {
       const s = Array.isArray(l.series) ? l.series.map(num) : [];
       if (s.length !== 3 || s.some((x) => x === null || x < 0)) return erro("Informe os tubos positivos das 3 séries.");
@@ -156,9 +199,14 @@ export function calcular(p, cfg, l = {}) {
       const chave = s.join("-");
       const t = cfg.tabelaNmp[chave];
       if (t === undefined || t === null || t === "") return erro(`A combinação ${chave} não existe na tabela NMP cadastrada.`);
-      const texto = String(t).trim();
-      const valor = num(texto);
-      return { valor: valor ?? undefined, texto, menorQueLq: texto.startsWith("<"), maiorQue: texto.startsWith(">"), combinacao: chave };
+      // A tabela é para a 1ª série com nmpVolumeBase mL (10 mL nas planilhas); outra diluição inicial escala o valor.
+      const dil = num(l.diluicao) ?? cfg.nmpVolumeBase ?? 10;
+      if (dil <= 0) return erro("Informe a diluição inicial.");
+      const fator = (cfg.nmpVolumeBase ?? 10) / dil;
+      const bruto = String(t).trim();
+      const texto = fator === 1 ? bruto : bruto.replace(/\d+(?:[.,]\d+)?/, (m) => formatar(num(m) * fator));
+      const valor = num(texto.replace(/^[<>]\s*/, ""));
+      return { valor: /^[<>]/.test(texto) ? undefined : valor ?? undefined, texto, menorQueLq: texto.startsWith("<"), maiorQue: texto.startsWith(">"), combinacao: chave };
     }
     case "ENDOTOXINA": {
       const ds = Array.isArray(l.diluicoes) ? l.diluicoes : [];
@@ -201,6 +249,37 @@ function placas(cfg, l) {
   return { valor, texto: formatar(valor), estimado: false };
 }
 
+// Staphylococcus: colônias confirmadas = (típicas positivas ÷ típicas testadas) × típicas na placa
+// + (atípicas positivas ÷ atípicas testadas) × atípicas na placa; resultado = confirmadas ÷ (volume × diluição).
+function coagulase(cfg, l) {
+  const tp = num(l.tipicasPlaca) ?? 0, ap = num(l.atipicasPlaca) ?? 0;
+  const tt = num(l.tipicasTestadas), tpos = num(l.tipicasPositivas), at = num(l.atipicasTestadas), apos = num(l.atipicasPositivas);
+  const v = num(l.volume) ?? cfg.volume ?? 1, d = num(l.diluicao) ?? 1;
+  if ((num(l.tipicasPlaca) === null && num(l.atipicasPlaca) === null) || tp < 0 || ap < 0) return erro("Informe as colônias típicas e atípicas na placa.");
+  if (tp > 0 && (!tt || tpos === null || tpos > tt)) return erro("Típicas: informe testadas e positivas na coagulase (positivas ≤ testadas).");
+  if (ap > 0 && (!at || apos === null || apos > at)) return erro("Atípicas: informe testadas e positivas na coagulase (positivas ≤ testadas).");
+  if (!v || v <= 0 || !d || d <= 0) return erro("Informe volume e diluição.");
+  const conf = (tp ? (tpos / tt) * tp : 0) + (ap ? (apos / at) * ap : 0);
+  if (conf === 0) return { texto: lqTexto(cfg), menorQueLq: true };
+  const valor = Math.round((conf / (v * d)) * 1e6) / 1e6;
+  return { valor, texto: formatar(valor) };
+}
+
+// Resultado do lançamento inteiro: um resultado, dois (Termotolerantes e E. coli) ou a soma (acidófilas).
+export function calcularTudo(p, cfg, l = {}) {
+  const principal = calcular(p, cfg, l.leituras);
+  if (!p.resultados) return principal;
+  const partes = p.resultados.map((x, i) => ({ id: x.id, rotulo: x.rotulo, ...(i === 0 ? principal : calcular(p, cfg, l.leiturasExtras?.[x.id])) }));
+  const falha = partes.find((x) => x.erro);
+  if (falha) return { erro: `${falha.rotulo}: ${falha.erro}`, partes };
+  if (p.soma) {
+    const total = partes.reduce((sm, x) => sm + (x.valor || 0), 0);
+    const texto = total === 0 ? lqTexto(cfg) : formatar(total);
+    return { valor: total || undefined, texto: `Total: ${texto}`, menorQueLq: total === 0, partes: partes.map(({ id, rotulo, texto: t, valor }) => ({ id, rotulo, texto: t, valor })) };
+  }
+  return { ...principal, texto: partes.map((x) => `${x.rotulo}: ${x.texto}`).join(" · "), partes: partes.map(({ id, rotulo, texto: t, valor }) => ({ id, rotulo, texto: t, valor })) };
+}
+
 /* ------------------------------------------------------------ duplicata (FM-LAB-029 / 030) */
 
 export function avaliarDuplicata({ d1, d2, limite, qualitativo = false }) {
@@ -229,7 +308,7 @@ export function duplicataDoLancamento(p, cfg, lanc) {
     return avaliarDuplicata({ d1: ds.map((d) => d.d1).join(""), d2: ds.map((d) => d.d2).join(""), qualitativo: true });
   }
   if (!lanc?.duplicata) return null;
-  if (p.familia === "UFC_PLACAS") {
+  if (p.familia === "UFC_PLACAS" && p.confirmacao !== "coagulase") {
     const ds = [...(lanc.leituras?.diluicoes || [])].sort((a, b) => num(b.fator) - num(a.fator));
     const [c1, c2] = (ds[0]?.placas || []).map(num);
     return avaliarDuplicata({ d1: c1, d2: c2, limite: cfg.limiteRlog });
@@ -250,8 +329,14 @@ export function conferir(p, cfg, l, ano) {
   const add = (id, nivel, texto) => it.push({ id, nivel, texto });
   add("os", l.os ? "ok" : "erro", l.os ? `OS ${l.os}` : "Escolha a OS.");
   add("amostra", l.amostra ? "ok" : "erro", l.amostra ? `Amostra ${l.amostra}` : "Escolha a amostra.");
+  if (p.incubacao === false) {
+    // Sem incubação (ex.: Sujidades): só a leitura, dentro do ano do caderno.
+    const ok = DATA.test(l.lidoEm || "");
+    const fora = ok && Number(l.lidoEm.slice(0, 4)) !== Number(ano);
+    add("datas", !ok || fora ? "erro" : "ok", !ok ? "Informe data e hora da leitura." : fora ? `A leitura precisa estar dentro do caderno ${ano}.` : `Leitura dentro do caderno ${ano}`);
+  }
   const datasOk = DATA.test(l.incubadoEm || "") && DATA.test(l.lidoEm || "");
-  if (!datasOk) add("datas", "erro", "Informe data e hora da incubação e da leitura.");
+  if (p.incubacao === false) { /* já conferido acima */ } else if (!datasOk) add("datas", "erro", "Informe data e hora da incubação e da leitura.");
   else {
     const fora = [l.incubadoEm, l.lidoEm].some((d) => Number(d.slice(0, 4)) !== Number(ano));
     add("datas", fora ? "erro" : "ok", fora ? `As datas precisam estar dentro do caderno ${ano}.` : `Datas dentro do caderno ${ano}`);
@@ -260,9 +345,11 @@ export function conferir(p, cfg, l, ano) {
     if (cfg.tempoMinHoras === null || cfg.tempoMinHoras === undefined) add("tempo", "pendente", "Tempo mínimo de incubação ainda a definir no cadastro.");
     else add("tempo", h >= cfg.tempoMinHoras ? "ok" : "erro", h >= cfg.tempoMinHoras ? `Incubação de ${formatar(h)} h (mínimo ${cfg.tempoMinHoras} h)` : `Incubação de ${formatar(h)} h, abaixo do mínimo de ${cfg.tempoMinHoras} h.`);
   }
-  if (p.familia !== "MEIO") {
+  if (p.branco !== false && p.familia !== "MEIO") {
     if (!["A", "P"].includes(l.branco)) add("branco", "erro", "Informe o resultado do branco.");
     else add("branco", l.branco === "A" ? "ok" : "alerta", l.branco === "A" ? "Branco sem crescimento" : "Branco com crescimento: justifique.");
+  }
+  if (p.controles !== false && p.familia !== "MEIO") {
     const cp = l.controlePositivo, cn = l.controleNegativo;
     if (!["POSITIVO", "NEGATIVO"].includes(cp) || !["POSITIVO", "NEGATIVO"].includes(cn)) add("controles", "erro", "Informe os controles positivo e negativo.");
     else {
@@ -270,8 +357,8 @@ export function conferir(p, cfg, l, ano) {
       add("controles", ok ? "ok" : "alerta", ok ? "Controles positivo e negativo conformes" : "Controle fora do esperado: justifique.");
     }
   }
-  add("lotes", String(l.lotes || "").trim() ? "ok" : "erro", String(l.lotes || "").trim() ? "Lote do meio informado" : "Informe o lote do meio.");
-  const r = calcular(p, cfg, l.leituras);
+  if (p.id !== "alim-sujidades") add("lotes", String(l.lotes || "").trim() ? "ok" : "erro", String(l.lotes || "").trim() ? "Lote do meio informado" : "Informe o lote do meio.");
+  const r = calcularTudo(p, cfg, l);
   add("resultado", r.erro ? "erro" : r.conferir ? "alerta" : "ok", r.erro || (r.conferir ? `Resultado ${r.texto}: confirme e justifique.` : `Resultado: ${r.texto}`));
   if (l.duplicata || p.familia === "ENDOTOXINA") {
     const d = duplicataDoLancamento(p, cfg, l);
@@ -349,7 +436,7 @@ export const VERIFICACOES = {
 };
 export function tipoVerificacao(p) {
   if (!p) return null;
-  if (p.familia === "UFC_FILTRACAO" || p.familia === "UFC_PLACAS") return "UFC";
+  if (p.familia === "UFC_FILTRACAO" || p.familia === "UFC_PLACAS" || p.familia === "UFC_DIRETA") return "UFC";
   if (p.familia === "NMP") return "NMP";
   if (p.familia === "PA") return "PA";
   if (p.familia === "ENDOTOXINA") return "ENDOTOXINA";
@@ -364,7 +451,7 @@ export function linhaVerificacao(l, p) {
     data: l.lidoEm, os: l.os, amostra: l.amostra,
     d1: v.d1 ?? null, d2: v.d2 ?? null, l1: log3(v.d1), l2: log3(v.d2),
     rlog: v.rlog ?? null, limite: v.limite ?? null, parecer: v.parecer || "—", alerta: !!v.alerta, motivo: v.motivo || null,
-    analista: l.analistaNome || l.analista, aprovacao: l.status === "APROVADO" ? (l.aprovadoPorNome || l.aprovadoPor) : null,
+    observacao: l.observacao || null, analista: l.analistaNome || l.analista, aprovacao: l.status === "APROVADO" ? (l.aprovadoPorNome || l.aprovadoPor) : null,
     status: l.status, nc: l.ncCodigo || null,
   };
 }

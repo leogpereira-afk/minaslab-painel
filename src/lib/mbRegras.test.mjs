@@ -217,3 +217,92 @@ test("linha da verificação como na planilha: D1, D2, L1, L2, RLog e parecer", 
   assert.equal(na.parecer, "NÃO APLICÁVEL");
   assert.equal(na.limite, 0.0798); // o limite aparece mesmo quando não se aplica
 });
+
+/* ---------------- o que faltava em relação às planilhas ---------------- */
+import { calcularTudo, PROVAS_PADRAO } from "../../supabase/functions/_shared/mb-regras.mjs";
+
+const baseSemCtl = { os: "OS1", amostra: "1/2026", incubadoEm: "2026-12-10T10:00", lidoEm: "2026-12-12T10:00", branco: "A", lotes: "L1" };
+
+test("controles só onde a planilha tem: Ar bolores e Alimentos mesófilos lançam sem C+/C−", () => {
+  assert.equal(par("ar-bolores").controles, false);
+  assert.equal(par("alim-mesofilos").controles, false);
+  assert.equal(par("agua-colif-totais-pa").controles, true);
+  const p = par("ar-bolores");
+  const c = conferir(p, cfg(p.id), { ...baseSemCtl, leituras: { colonias: 3 } }, 2026);
+  assert.equal(c.some((i) => i.id === "controles"), false);
+  assert.equal(podeLancar(c, ""), true);
+});
+
+test("Sujidades: só leitura e resultado, sem incubação nem branco", () => {
+  const p = par("alim-sujidades");
+  assert.equal(p.incubacao, false);
+  assert.equal(p.branco, false);
+  const c = conferir(p, cfg(p.id), { os: "OS1", amostra: "1/2026", lidoEm: "2026-03-11T16:03", lotes: "", leituras: { resultado: "A" } }, 2026);
+  assert.equal(podeLancar(c, ""), true, JSON.stringify(c.filter((i) => i.nivel === "erro")));
+});
+
+test("contagem direta × diluição (Alimentos: Totais UFC, Mesófilos, Enterobactérias…)", () => {
+  const p = par("alim-mesofilos");
+  assert.equal(p.familia, "UFC_DIRETA");
+  assert.equal(calcular(p, cfg(p.id), { colonias: 2, diluicao: 1 }).valor, 2);
+  assert.equal(calcular(p, cfg(p.id), { colonias: 2, diluicao: 0.1 }).valor, 20);
+  assert.equal(calcular(p, cfg(p.id), { colonias: 0, diluicao: 1 }).texto, "< 1");
+});
+
+test("dois resultados no mesmo lançamento: Termotolerantes e E. coli", () => {
+  const p = par("alim-termo-ecoli-ufc");
+  const r = calcularTudo(p, cfg(p.id), { leituras: { colonias: 2, diluicao: 1 }, leiturasExtras: { ecoli: { colonias: 0, diluicao: 1 } } });
+  assert.deepEqual(r.partes.map((x) => [x.rotulo, x.texto]), [["Termotolerantes", "2"], ["E. coli", "< 1"]]);
+  assert.equal(r.texto, "Termotolerantes: 2 · E. coli: < 1");
+  assert.match(calcularTudo(p, cfg(p.id), { leituras: { colonias: 2, diluicao: 1 }, leiturasExtras: {} }).erro, /E\. coli/);
+});
+
+test("Acidófilas: S. + L. = total de viáveis", () => {
+  const p = par("alim-acidofilas");
+  const pl = (a, b) => ({ volume: 1, diluicoes: [{ fator: 1, placas: [a, b] }, { fator: 0.1, placas: [0, 0] }] });
+  const r = calcularTudo(p, cfg(p.id), { leituras: pl(100, 120), leiturasExtras: { l: pl(50, 70) } });
+  assert.equal(Math.round(r.valor), Math.round(220 / 2.2 + 120 / 2.2));
+  assert.match(r.texto, /^Total: /);
+});
+
+test("NMP com diluição inicial: tabela de 10 mL; outra diluição escala o valor", () => {
+  const p = par("agua-colif-totais-nmp");
+  const t = { tabelaNmp: { "5-5-2": "540", "0-0-0": "< 1,8" } };
+  assert.equal(calcular(p, cfg(p.id, t), { series: [5, 5, 2], diluicao: 10 }).valor, 540);
+  assert.equal(calcular(p, cfg(p.id, t), { series: [5, 5, 2], diluicao: 1 }).valor, 5400);
+  assert.equal(calcular(p, cfg(p.id, t), { series: [0, 0, 0], diluicao: 1 }).texto, "< 18");
+});
+
+test("Totais NMP (Alimentos) também registra a detecção P/A", () => {
+  assert.ok(par("alim-colif-totais-nmp").provas.some((x) => x.id === "deteccao"));
+});
+
+test("Staphylococcus: confirmação por coagulase entra no resultado", () => {
+  const p = par("agua-staphylococcus");
+  const r = calcular(p, cfg(p.id), { tipicasPlaca: 20, tipicasTestadas: 5, tipicasPositivas: 5, atipicasPlaca: 10, atipicasTestadas: 5, atipicasPositivas: 1, volume: 1, diluicao: 1 });
+  assert.equal(r.valor, 22);
+  assert.match(calcular(p, cfg(p.id), { tipicasPlaca: 20, tipicasTestadas: 0, tipicasPositivas: 0, volume: 1, diluicao: 1 }).erro, /testadas/);
+});
+
+test("Coliformes UFC (Água): típicas + atípicas confirmadas", () => {
+  const p = par("agua-colif-totais-ufc");
+  const r = calcular(p, cfg(p.id), { colonias: 10, volume: 100, atipicasConfirmadas: 2, atipicasAConfirmar: 5, atipicasPresuntivas: 10 });
+  assert.equal(r.valor, 14);
+  assert.equal(calcular(p, cfg(p.id), { colonias: 10, volume: 100 }).valor, 10); // sem atípicas
+});
+
+test("provas das planilhas: Salmonella, Listeria, Estreptococos, Pseudomonas, E. coli P/A", () => {
+  const ids = (id) => par(id).provas.map((x) => x.id);
+  for (const k of ["suspeitas", "tsi", "ureia", "lisina", "galactosidase", "indol", "aglutinacao"]) assert.ok(ids("agua-salmonella").includes(k), k);
+  for (const k of ["hemolise", "ramnose", "xilose", "campSaureus", "campRequi"]) assert.ok(ids("alim-listeria").includes(k), k);
+  assert.deepEqual(ids("agua-estreptococos"), ["catalase", "gram"]);
+  assert.deepEqual(ids("agua-pseudomonas-ufc"), ["oxidase"]);
+  assert.deepEqual(ids("alim-ecoli-pa"), ["preAquecimento"]);
+  assert.ok(PROVAS_PADRAO.hemolise);
+});
+
+test("verificação mostra a observação do lançamento", () => {
+  const p = par("agua-ctb");
+  const r = linhaVerificacao({ id: "x", parametro: p.id, observacao: "Placa 2 com espalhamento", verificacao: avaliarDuplicata({ d1: 2, d2: 1, limite: 0.35 }) }, p);
+  assert.equal(r.observacao, "Placa 2 com espalhamento");
+});
