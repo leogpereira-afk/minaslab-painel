@@ -1060,7 +1060,11 @@ Deno.serve(async (req) => {
         const anterior = { ...(linha.registro as Record<string, unknown>) };
         const retirado = Number(anterior.qtdRetirada ?? 0);
         const totalAnterior = Number(anterior.totalRecebido ?? anterior.qtdTotal ?? 0);
-        const totalNovo = Number(recebido.totalRecebido ?? recebido.qtdTotal ?? totalAnterior);
+        // A tela antiga mandava o total velho em totalRecebido e o novo em qtdTotal:
+        // vale o que MUDOU, senão a edição some calada.
+        const tr = recebido.totalRecebido != null && recebido.totalRecebido !== "" ? Number(recebido.totalRecebido) : null;
+        const qt = recebido.qtdTotal != null && recebido.qtdTotal !== "" ? Number(recebido.qtdTotal) : null;
+        const totalNovo = tr !== null && tr !== totalAnterior ? tr : qt !== null ? qt : (tr ?? totalAnterior);
         if (!Number.isFinite(totalNovo) || totalNovo < retirado) return resp({ erro: "Quantidade total não pode ser menor que a quantidade já retirada." }, 409);
         const agora = new Date().toISOString();
         const lote = { ...anterior, ...recebido, id:loteId, qtdRetirada:retirado, totalRecebido:totalNovo, qtdTotal:totalNovo, totalAtual:totalNovo-retirado, qtdAtual:totalNovo-retirado, statusValidade:statusValidadeBR((recebido.validade ?? anterior.validade)), atualizadoPor:usuario, atualizadoEm:agora };
