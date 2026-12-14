@@ -33,7 +33,7 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
   const lista = useMemo(() => {
     const t = busca.trim().toLowerCase();
     return (d?.lancamentos || []).filter((l) => (!status || l.status === status || (status === "ALERTA" && l.temAlerta))
-      && (!t || [l.os, l.amostra, l.codigoAmostra, l.analistaNome].join(" ").toLowerCase().includes(t)));
+      && (!t || (String(l.numero ?? "") === t.replace(/^#/, "") || [l.os, l.amostra, l.codigoAmostra, l.analistaNome].join(" ").toLowerCase().includes(t))));
   }, [d, busca, status]);
 
   if (erro) return <ErroModulo mensagem={erro} aoTentar={carregar} />;
@@ -43,7 +43,7 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
   // Exporta o caderno no formato do formulário: cabeçalho com documento, versão e emissão.
   const baixar = () => {
     const hoje = new Date().toLocaleDateString("pt-BR");
-    const col = [["os", "OS"], ["amostra", "Amostra"], ["incubacao", "Incubação"], ["leitura", "Leitura"], ["leituras", "Leituras"], ["resultado", "Resultado"],
+    const col = [["id", "ID"], ["os", "OS"], ["amostra", "Amostra"], ["incubacao", "Incubação"], ["leitura", "Leitura"], ["leituras", "Leituras"], ["resultado", "Resultado"],
       ["unidade", "Unidade"], ["provas", "Confirmação"], ["branco", "Branco"], ["cp", "Controle +"], ["cn", "Controle −"], ["cepas", "Cepas"], ["lote", "Lote do meio"],
       ["vidrarias", "Vidrarias"], ["equip", "Equipamentos"], ["duplicata", "Duplicata"], ["obs", "Observação"], ["just", "Justificativa"], ["analista", "Analista"],
       ["status", "Status"], ["aprovacao", "Aprovação"]];
@@ -51,8 +51,8 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
       nome: `caderno-${p.id}-${ano}`,
       titulo: `MinasLab · ${d.titulo} · ${d.versao?.documento || "documento a definir"} · versão ${d.versao?.numero ?? "—"} · emitido em ${hoje}`,
       colunas: col.map(([chave, rotulo]) => ({ chave, rotulo, tipo: "texto" })),
-      linhas: lista.map((l) => ({
-        os: l.os, amostra: l.amostra, incubacao: l.incubadoEm ? dataHora(l.incubadoEm) : "", leitura: dataHora(l.lidoEm),
+      linhas: [...lista].sort((a, b) => (Number(a.numero) || 0) - (Number(b.numero) || 0)).map((l) => ({
+        id: l.numero != null ? String(l.numero) : "", os: l.os, amostra: l.amostra, incubacao: l.incubadoEm ? dataHora(l.incubadoEm) : "", leitura: dataHora(l.lidoEm),
         leituras: p.resultados ? p.resultados.map((x, i) => `${x.rotulo}: ${textoLeituras(i === 0 ? l.leituras : l.leiturasExtras?.[x.id])}`).join(" · ") : textoLeituras(l.leituras),
         resultado: l.resultado?.texto || "", unidade: cfg.unidade || "", provas: l.provas && Object.keys(l.provas).length ? textoProvas(l.provas, p) : "",
         branco: l.branco === "A" ? "A" : l.branco === "P" ? "P" : "", cp: l.controlePositivo || "", cn: l.controleNegativo || "", cepas: l.cepas || "", lote: l.lotes || "",
@@ -92,7 +92,7 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
       )}
       {!d.sou.analista && !d.sou.aprovador && !d.somenteLeitura && <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">Você consulta este caderno. Para lançar, a direção precisa marcar você como analista (Microbiologia › Papéis).</p>}
       <div className="flex flex-wrap items-end gap-2">
-        <label className="block"><span className="label">Buscar OS, amostra ou analista</span><input className="input h-10 w-64 py-1.5" value={busca} onChange={(e) => setBusca(e.target.value)} /></label>
+        <label className="block"><span className="label">Buscar ID, OS, amostra ou analista</span><input className="input h-10 w-64 py-1.5" value={busca} onChange={(e) => setBusca(e.target.value)} /></label>
         <label className="block"><span className="label">Status</span>
           <select className="input h-10 py-1.5" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">Todos</option><option value="AGUARDANDO_APROVACAO">Aguardando aprovação</option><option value="APROVADO">Aprovado</option><option value="ALERTA">Com alerta</option>
@@ -101,13 +101,14 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
       <div className="overflow-x-auto rounded-xl border bg-white">
         <table className="w-full min-w-[860px] text-sm">
           <thead className="bg-slate-50 text-left text-xs text-slate-500">
-            <tr>{["OS · amostra", "Incubação", "Leitura", "Resultado", "Branco", "Controles", "Duplicata", "Analista", "Status"].map((h) => <th key={h} scope="col" className="px-3 py-2.5 font-semibold">{h}</th>)}</tr>
+            <tr>{["ID", "OS · amostra", "Incubação", "Leitura", "Resultado", "Branco", "Controles", "Duplicata", "Analista", "Status"].map((h) => <th key={h} scope="col" className="px-3 py-2.5 font-semibold">{h}</th>)}</tr>
           </thead>
           <tbody>
             {lista.map((l) => {
               const st = STATUS[l.status] || { rotulo: l.status, classe: "" };
               return (
                 <tr key={l.id} className="cursor-pointer border-t hover:bg-slate-50" onClick={() => setAberto(l)}>
+                  <td className="px-3 py-2.5 font-mono text-xs font-semibold text-slate-600 tabular-nums">{l.numero ?? "—"}</td>
                   <th scope="row" className="px-3 py-2.5 text-left font-semibold"><button type="button" className="text-left hover:underline" onClick={(e) => { e.stopPropagation(); setAberto(l); }}>{l.os} · {l.amostra}</button></th>
                   <td className="px-3 py-2.5">{l.incubadoEm ? dataHora(l.incubadoEm) : "—"}</td>
                   <td className="px-3 py-2.5">{dataHora(l.lidoEm)}</td>
@@ -120,7 +121,7 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
                 </tr>
               );
             })}
-            {!lista.length && <tr><td colSpan="9" className="p-6 text-center text-slate-500">{d.lancamentos.length ? "Nenhum lançamento com esse filtro." : "Nenhum lançamento neste caderno ainda."}</td></tr>}
+            {!lista.length && <tr><td colSpan="10" className="p-6 text-center text-slate-500">{d.lancamentos.length ? "Nenhum lançamento com esse filtro." : "Nenhum lançamento neste caderno ainda."}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -129,7 +130,7 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
       {form && (
         <FormLancamento parametro={p} versao={d.versao} ano={ano} amostras={amostras} equipamentos={d.equipamentos} sugestoes={d.sugestoes}
           inicial={form.inicial} modo={form.modo} aoFechar={() => setForm(null)}
-          aoGravado={(l) => gravado(form.modo === "lancar" ? `Resultado da amostra ${l.amostra} lançado: ${l.resultado.texto}. Aguardando aprovação.` : `Lançamento da amostra ${l.amostra} corrigido. Volta para aprovação.`)} />
+          aoGravado={(l) => gravado(form.modo === "lancar" ? `ID ${l.numero} · resultado da amostra ${l.amostra} lançado: ${l.resultado.texto}. Aguardando aprovação.` : `Lançamento da amostra ${l.amostra} corrigido. Volta para aprovação.`)} />
       )}
       {aberto && !form && (
         <DetalheLancamento lancamento={aberto} parametro={p} unidade={cfg.unidade} sou={d.sou} usuario={usuario} somenteLeitura={d.somenteLeitura}
