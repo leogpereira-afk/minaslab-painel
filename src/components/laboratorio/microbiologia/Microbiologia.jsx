@@ -3,6 +3,7 @@
 //   Amostras a analisar: o que entrou nas Entradas de amostras com ensaio de micro
 //     (da Ficha de Coleta), com o botão Lançar levando ao caderno certo.
 //   Cadernos: um por parâmetro e matriz, no ano escolhido.
+//   Verificações: precisão da duplicata (UFC, NMP, P/A, Endotoxina), como as abas VERIFICAÇÃO.
 //   Rastreabilidade (aprovador, Qualidade, direção): quem lançou, alterou e aprovou.
 //   Papéis (direção): quem é analista, aprovador e Qualidade.
 // Regras em supabase/functions/_shared/mb-regras.mjs; dados pela Edge Function ml-microbiologia.
@@ -15,6 +16,7 @@ import { MATRIZES, FAMILIAS, nomeMatriz } from "../../../../supabase/functions/_
 import { lerPainel, lerPapeis, salvarPapeis, abrirAno } from "../../../services/microbiologia.js";
 import CadernoParametro from "./CadernoParametro.jsx";
 import Rastreabilidade from "./Rastreabilidade.jsx";
+import Verificacoes from "./Verificacoes.jsx";
 
 const CURTO = { UFC_FILTRACAO: "UFC", UFC_PLACAS: "UFC", NMP: "NMP", PA: "P/A", ENDOTOXINA: "LAL", MEIO: "Meio" };
 
@@ -99,6 +101,7 @@ export default function Microbiologia() {
   const ABAS = [
     { valor: "fila", rotulo: `Amostras a analisar (${d.fila.length})` },
     { valor: "cadernos", rotulo: "Cadernos" },
+    { valor: "verificacoes", rotulo: `Verificações${inaceitaveis ? ` (${inaceitaveis} inaceitável)` : ""}` },
     ...(d.sou.aprovador || d.sou.qualidade ? [{ valor: "rastreabilidade", rotulo: "Rastreabilidade" }] : []),
   ];
 
@@ -176,6 +179,7 @@ export default function Microbiologia() {
         </section>
       )}
 
+      {aba === "verificacoes" && <Verificacoes ano={ano} />}
       {aba === "rastreabilidade" && <Rastreabilidade />}
 
       {escolher && (

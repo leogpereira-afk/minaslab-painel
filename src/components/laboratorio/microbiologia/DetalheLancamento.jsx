@@ -7,7 +7,7 @@ import { Modal } from "../../ui.jsx";
 import { dataHora } from "../../../lib/laboratorioEntradas.js";
 import { STATUS, MIN_JUSTIFICATIVA } from "../../../../supabase/functions/_shared/mb-regras.mjs";
 import { aprovarLancamento } from "../../../services/microbiologia.js";
-import { textoLeituras, valorTexto } from "./rotulos.js";
+import { textoLeituras, textoProvas, valorTexto } from "./rotulos.js";
 
 export default function DetalheLancamento({ lancamento: l, parametro: p, unidade, sou, usuario, somenteLeitura, aoFechar, aoCorrigir, aoAtualizado }) {
   const [parecer, setParecer] = useState("");
@@ -33,11 +33,14 @@ export default function DetalheLancamento({ lancamento: l, parametro: p, unidade
         <dl className="grid grid-cols-[150px_1fr] gap-x-3 gap-y-1.5">
           <dt className="text-slate-500">OS · amostra</dt><dd>{l.os} · {l.amostra} <span className="text-slate-400">{l.codigoAmostra}</span></dd>
           <dt className="text-slate-500">Resultado</dt><dd className="font-bold">{l.resultado?.texto} {unidade}</dd>
-          <dt className="text-slate-500">Leituras</dt><dd>{textoLeituras(l.leituras)}{l.duplicata && l.leiturasDuplicata ? ` · duplicata: ${textoLeituras(l.leiturasDuplicata)}` : ""}</dd>
-          <dt className="text-slate-500">Incubação → leitura</dt><dd>{dataHora(l.incubadoEm)} → {dataHora(l.lidoEm)}</dd>
-          {l.branco && <><dt className="text-slate-500">Branco · controles</dt><dd>{l.branco === "A" ? "sem crescimento" : "COM crescimento"} · C+ {l.controlePositivo?.toLowerCase()} · C− {l.controleNegativo?.toLowerCase()}</dd></>}
+          <dt className="text-slate-500">Leituras</dt><dd>{p?.resultados ? p.resultados.map((x, i) => `${x.rotulo}: ${textoLeituras(i === 0 ? l.leituras : l.leiturasExtras?.[x.id])}`).join(" · ") : textoLeituras(l.leituras)}{l.duplicata && l.leiturasDuplicata ? ` · duplicata: ${textoLeituras(l.leiturasDuplicata)}` : ""}</dd>
+          {l.provas && Object.keys(l.provas).length > 0 && <><dt className="text-slate-500">Confirmação</dt><dd>{textoProvas(l.provas, p)}</dd></>}
+          <dt className="text-slate-500">{l.incubadoEm ? "Incubação → leitura" : "Leitura"}</dt><dd>{l.incubadoEm ? `${dataHora(l.incubadoEm)} → ${dataHora(l.lidoEm)}` : dataHora(l.lidoEm)}</dd>
+          {l.branco && <><dt className="text-slate-500">Branco</dt><dd>{l.branco === "A" ? "sem crescimento" : "COM crescimento"}</dd></>}
+          {l.controlePositivo && <><dt className="text-slate-500">Controles</dt><dd>C+ {l.controlePositivo?.toLowerCase()} · C− {l.controleNegativo?.toLowerCase()}</dd></>}
           <dt className="text-slate-500">Lote · cepas</dt><dd>{l.lotes || "—"}{l.cepas ? ` · ${l.cepas}` : ""}</dd>
           <dt className="text-slate-500">Equipamentos</dt><dd>{(l.equipamentos || []).join(", ") || "—"}</dd>
+          {l.vidrarias && <><dt className="text-slate-500">Vidrarias</dt><dd>{l.vidrarias}</dd></>}
           {v && <><dt className="text-slate-500">Duplicata</dt><dd>D1 {valorTexto(v.d1)} · D2 {valorTexto(v.d2)}{v.rlog !== undefined ? ` · RLog ${String(v.rlog).replace(".", ",")}` : ""} → <b>{v.parecer}</b>{v.alerta ? " (≥ 80% do limite)" : ""}</dd></>}
           {l.justificativa && <><dt className="text-slate-500">Justificativa</dt><dd>{l.justificativa}</dd></>}
           {l.observacao && <><dt className="text-slate-500">Observação</dt><dd>{l.observacao}</dd></>}
