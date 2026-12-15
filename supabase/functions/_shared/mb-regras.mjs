@@ -602,3 +602,85 @@ export function concordanciaPorMes(linhas) {
   }
   return [...m.values()].sort((a, b) => a.mes.localeCompare(b.mes)).map((x) => ({ ...x, total: x.iguais + x.diferentes }));
 }
+
+/* ------------------------------------------------------------ cadastro dos parâmetros
+   O que a Qualidade pode ajustar em cada parâmetro, por família. A tela desenha a partir
+   daqui e o servidor valida com as mesmas regras. Campo `a definir` sai da lista assim
+   que recebe valor. */
+const CAMPO_COMUM = [
+  { k: "unidade", r: "Unidade do resultado", t: "texto", dica: "UFC/100 mL, NMP/100 mL, UFC/g…" },
+  { k: "lq", r: "Limite de quantificação (LQ)", t: "numero", dica: "Abaixo disso o resultado sai como < LQ." },
+  { k: "tempoMinHoras", r: "Tempo mínimo de incubação (h)", t: "numero", dica: "Nominal do POP menos a tolerância. Ex.: 24 ± 2 h → 22." },
+  { k: "limiteRlog", r: "Limite do RLog da duplicata", t: "numero", dica: "FM-LAB-028: 3,27 × média dos 15 primeiros pares do ano." },
+];
+export const CAMPOS_VERSAO = {
+  UFC_FILTRACAO: [{ k: "fator", r: "Fator do volume", t: "numero", dica: "100 para UFC/100 mL; 1 quando o resultado é por placa." },
+    { k: "volumeFixo", r: "Volume fixo (mL)", t: "numero", dica: "Só quando a contagem é direta na placa (ar)." },
+    { k: "maxColonias", r: "Máximo de colônias por membrana", t: "numero", dica: "POP-LAB-056: acima disso o resultado sai estimado." }],
+  UFC_PLACAS: [{ k: "volume", r: "Volume inoculado (mL)", t: "numero" },
+    { k: "faixaMin", r: "Faixa contável — mínimo", t: "numero" }, { k: "faixaMax", r: "Faixa contável — máximo", t: "numero" }],
+  UFC_DIRETA: [],
+  NMP: [{ k: "nmpTubos", r: "Tubos por série", t: "numero", dica: "5 na Água (SMWW 9221); 3 em Alimentos (ISO 4831)." },
+    { k: "nmpVolumeBase", r: "Diluição inicial da tabela (mL)", t: "numero", dica: "Volume da 1ª série a que a tabela se refere." },
+    { k: "tabelaNmp", r: "Tabela NMP", t: "tabelaNmp", dica: "Uma linha por combinação de tubos positivos, ex.: 5-5-2 → 540." }],
+  ENDOTOXINA: [{ k: "sensibilidade", r: "Sensibilidade do kit λ (EU/mL)", t: "numero" }],
+  PA: [], MEIO: [],
+};
+export const camposDaVersao = (p) => [
+  ...CAMPO_COMUM, ...(CAMPOS_VERSAO[p.familia] || []),
+  ...(p.confirmacao === "atipicas" ? [{ k: "regraAtipicas", r: "Regra das colônias atípicas", t: "opcao",
+    op: [["ISO_9308", "ISO 9308-1: típicas + atípicas confirmadas"], ["SO_TIPICAS", "Só as colônias típicas"]],
+    dica: "Confirme como o laboratório conta as atípicas." }] : []),
+];
+
+// Combinações válidas de uma tabela NMP com N tubos por série ("0-0-0" … "5-5-5").
+export function combinacoesNmp(tubos = 5) {
+  const out = [];
+  for (let a = 0; a <= tubos; a++) for (let b = 0; b <= tubos; b++) for (let c = 0; c <= tubos; c++) out.push(`${a}-${b}-${c}`);
+  return out;
+}
+// Tabela digitada pela Qualidade: só combinações válidas, valor curto; devolve o que foi recusado.
+export function limparTabelaNmp(tabela, tubos = 5) {
+  const validas = new Set(combinacoesNmp(tubos));
+  const limpa = {}, recusadas = [];
+  for (const [k, v] of Object.entries(tabela || {})) {
+    const chave = String(k).trim().replace(/\s/g, "");
+    const valor = String(v ?? "").trim().slice(0, 20);
+    if (!validas.has(chave)) { recusadas.push(chave); continue; }
+    if (valor) limpa[chave] = valor;
+  }
+  return { tabela: limpa, recusadas, faltam: validas.size - Object.keys(limpa).length };
+}
+
+const VAZIO = (v) => v === null || v === undefined || v === "" || (typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length);
+// Confere a configuração de uma versão nova. Devolve { config, aDefinir, erros }.
+/**
+ * @param {Record<string, unknown>} p
+ * @param {Record<string, unknown>} [config]
+ * @param {string | null} [documento] código do documento; em branco entra em `aDefinir`
+ */
+export function conferirVersao(p, config = {}, documento = null) {
+  const erros = [];
+  const out = {}, campos = camposDaVersao(p);
+  for (const c of campos) {
+    const v = config[c.k];
+    if (VAZIO(v)) continue;
+    if (c.t === "numero") {
+      const n = Number(String(v).replace(",", "."));
+      if (!Number.isFinite(n) || n < 0) { erros.push(`${c.r}: informe um número.`); continue; }
+      out[c.k] = n;
+    } else if (c.t === "tabelaNmp") {
+      const { tabela, recusadas } = limparTabelaNmp(v, Number(config.nmpTubos ?? p.familia === "NMP" ? config.nmpTubos ?? 5 : 5));
+      if (recusadas.length) erros.push(`Tabela NMP: ${recusadas.length} combinação(ões) fora do formato (ex.: ${recusadas[0]}).`);
+      if (Object.keys(tabela).length) out[c.k] = tabela;
+    } else if (c.t === "opcao") {
+      if (!(c.op || []).some(([x]) => x === v)) { erros.push(`${c.r}: escolha uma das opções.`); continue; }
+      out[c.k] = v;
+    } else out[c.k] = String(v).trim().slice(0, 120);
+  }
+  if (p.familia === "NMP" && out.nmpTubos && ![3, 5].includes(out.nmpTubos)) erros.push("Tubos por série: use 3 ou 5.");
+  if (out.faixaMin != null && out.faixaMax != null && out.faixaMin >= out.faixaMax) erros.push("A faixa contável mínima precisa ser menor que a máxima.");
+  const aDefinir = campos.filter((c) => VAZIO(out[c.k])).map((c) => c.k);
+  if (documento !== null && VAZIO(documento)) aDefinir.push("documento");
+  return { config: out, aDefinir, erros };
+}

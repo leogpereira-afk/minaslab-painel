@@ -454,3 +454,46 @@ test("duplicatas P/A por mês", () => {
   ]);
   assert.deepEqual(r, [{ mes: "2026-01", iguais: 1, diferentes: 1, total: 2 }, { mes: "2026-02", iguais: 1, diferentes: 0, total: 1 }]);
 });
+
+import { camposDaVersao, combinacoesNmp, limparTabelaNmp, conferirVersao } from "../../supabase/functions/_shared/mb-regras.mjs";
+
+test("cadastro: cada família mostra os seus campos", () => {
+  const nmp = camposDaVersao(par("alim-colif-totais-nmp")).map((c) => c.k);
+  assert.ok(nmp.includes("tabelaNmp") && nmp.includes("nmpTubos") && nmp.includes("tempoMinHoras"));
+  assert.ok(camposDaVersao(par("agua-ctb")).map((c) => c.k).includes("faixaMin"));
+  assert.ok(camposDaVersao(par("agua-endotoxina")).map((c) => c.k).includes("sensibilidade"));
+  assert.ok(!camposDaVersao(par("agua-colif-totais-pa")).map((c) => c.k).includes("faixaMin"));
+});
+
+test("tabela NMP: 3 tubos tem 64 combinações; valor fora do formato é recusado", () => {
+  assert.equal(combinacoesNmp(3).length, 64);
+  assert.equal(combinacoesNmp(5).length, 216);
+  const r = limparTabelaNmp({ "0-0-0": "< 3", "3-3-3": "> 1100", "9-9-9": "x", "1-1-0": "" }, 3);
+  assert.deepEqual(r.tabela, { "0-0-0": "< 3", "3-3-3": "> 1100" });
+  assert.deepEqual(r.recusadas, ["9-9-9"]);
+  assert.equal(r.faltam, 62);
+});
+
+test("cadastro: confere os números e tira da lista o que foi definido", () => {
+  const p = par("alim-colif-totais-nmp");
+  const r = conferirVersao(p, { tempoMinHoras: "24", limiteRlog: "0,0798", nmpTubos: 3, nmpVolumeBase: 1, tabelaNmp: { "0-0-0": "< 3" }, unidade: "NMP/g", lq: 1 });
+  assert.equal(r.config.tempoMinHoras, 24);
+  assert.equal(r.config.limiteRlog, 0.0798);
+  assert.deepEqual(r.aDefinir, []);
+  assert.deepEqual(r.erros, []);
+  assert.match(conferirVersao(p, { tempoMinHoras: "abc" }).erros[0], /número/);
+  assert.match(conferirVersao(p, { nmpTubos: 4 }).erros[0], /3 ou 5/);
+  assert.match(conferirVersao(par("agua-ctb"), { faixaMin: 300, faixaMax: 30 }).erros[0], /menor que a máxima/);
+  assert.ok(conferirVersao(p, { unidade: "NMP/g" }).aDefinir.includes("tabelaNmp"));
+});
+
+test("cadastro: documento em branco e regra das atípicas entram em 'a definir'", () => {
+  const p = par("agua-colif-totais-ufc");
+  assert.ok(camposDaVersao(p).map((c) => c.k).includes("regraAtipicas"));
+  const sem = conferirVersao(p, { unidade: "UFC/100 mL" }, "");
+  assert.ok(sem.aDefinir.includes("documento") && sem.aDefinir.includes("regraAtipicas"));
+  const com = conferirVersao(p, { unidade: "UFC/100 mL", regraAtipicas: "ISO_9308" }, "CDA-MB-007 Rev. 00");
+  assert.ok(!com.aDefinir.includes("documento") && !com.aDefinir.includes("regraAtipicas"));
+  assert.match(conferirVersao(p, { regraAtipicas: "OUTRA" }).erros[0], /opções/);
+  assert.ok(!camposDaVersao(par("agua-ctb")).map((c) => c.k).includes("regraAtipicas"));
+});
