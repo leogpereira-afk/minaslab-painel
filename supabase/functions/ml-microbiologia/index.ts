@@ -19,7 +19,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
   CATALOGO, parametroPorId, versaoInicial, calcularTudo, memoriaCalculoTudo, igualOpcional, varianteDe, conferir, limparLancamentoImportado, limparVerificacaoImportada, conferirVersao, podeLancar, duplicataDoLancamento,
-  filaAmostras, resumoCadernos, titulo, MIN_JUSTIFICATIVA, linhaVerificacao,
+  filaAmostras, resumoCadernos, titulo, MIN_JUSTIFICATIVA, linhaVerificacao, indiceAmostras, vinculoDoLancamento,
 } from "../_shared/mb-regras.mjs";
 import { amostrasDaEntrada } from "../_shared/amostras.mjs";
 import { tipoPorId, limparCqa, conferirCqa, prefixoDo, proximoLote, normLote, resumoCqa, GRUPOS_ESTOQUE, chaveAmostra, lancamentoUsa, limparImportado, limparUso, numerarFaltantes, anoDoCqa } from "../_shared/cqa-regras.mjs";
@@ -217,8 +217,11 @@ Deno.serve(async (req) => {
       ]);
       const resumo = resumoCadernos(CATALOGO, lancs);
       const verificacoes = lancs.filter((l) => l.verificacao).map((l) => ({ parametro: l.parametro, parecer: (l.verificacao as R).parecer, alerta: (l.verificacao as R).alerta }));
-      const fila = ano === anoAtual() ? filaAmostras(entradas, lancs.map((l) => ({ amostra: l.amostra, parametroFicha: l.parametroFicha })), { amostrasDe: amostrasDaEntrada }) : [];
-      return json({ ok: true, ano, anoAtual: anoAtual(), sou, catalogo: CATALOGO, resumo, verificacoes, fila, cadernos, somenteLeitura: ano < anoAtual() });
+      const mostrarLancadas = body.mostrarLancadas === true;
+      const fila = ano === anoAtual()
+        ? filaAmostras(entradas, lancs.map((l) => ({ amostra: l.amostra, parametroFicha: l.parametroFicha, parametro: l.parametro })), { amostrasDe: amostrasDaEntrada, mostrarLancadas })
+        : [];
+      return json({ ok: true, ano, anoAtual: anoAtual(), sou, catalogo: CATALOGO, resumo, verificacoes, fila, cadernos, mostrarLancadas, somenteLeitura: ano < anoAtual() });
     }
 
     if (acao === "caderno") {
@@ -578,6 +581,31 @@ Deno.serve(async (req) => {
     // Importação dos cadernos de 2026 (planilhas CA-MB). Só a direção.
     // O resultado gravado é o da planilha; a diferença com o cálculo do sistema vem em pendencias.
     // A OS sai das Entradas de amostras pelo número da amostra.
+    // Vincula os lançamentos importados de 2026 às amostras das Entradas. Idempotente:
+    // só toca lançamento sem entradaId e só preenche campo vazio.
+    if (acao === "vincularImportados") {
+      if (!direcao) return json({ erro: "Só a direção vincula os lançamentos importados.", semPermissao: true }, 403);
+      const [entradas, lancs] = await Promise.all([lerColecao("lab_entradas"), lerColecao("mb_lancamentos")]);
+      const indice = indiceAmostras(entradas, { amostrasDe: amostrasDaEntrada });
+      const relatorio = { total: lancs.length, vinculados: 0, jaVinculados: 0, ambiguos: 0, semEntrada: 0 };
+      const linhas: R[] = [];
+      for (const l of lancs) {
+        const v = vinculoDoLancamento(l, indice) as R;
+        if (v.acao === "vincular") {
+          relatorio.vinculados += 1;
+          linhas.push({ colecao: "mb_lancamentos", id: txt(l.id), registro: { ...l, ...(v.campos as R), vinculadoEm: agora, vinculadoPor: usuario }, apagado: false, atualizado_em: agora });
+        } else if (v.acao === "jaVinculado") relatorio.jaVinculados += 1;
+        else if (v.acao === "ambiguo") relatorio.ambiguos += 1;
+        else relatorio.semEntrada += 1;
+      }
+      for (let i = 0; i < linhas.length; i += 500) {
+        const { error } = await sb.from("ml_registros").upsert(linhas.slice(i, i + 500), { onConflict: "colecao,id" });
+        if (error) throw error;
+      }
+      await auditar(usuario, "VINCULOU_IMPORTADOS", "mb-vinculo-2026", relatorio);
+      return json({ ok: true, relatorio });
+    }
+
     if (acao === "mbImportar") {
       if (!direcao) return json({ erro: "Só a direção importa os cadernos de 2026.", semPermissao: true }, 403);
       const lancs = (Array.isArray(body.lancamentos) ? body.lancamentos : []).slice(0, 300).map((r: R) => limparLancamentoImportado(r)).filter(Boolean) as R[];
@@ -596,7 +624,7 @@ Deno.serve(async (req) => {
         }
         for (const l of lancs) {
           const e = porAmostra.get(chaveAmostra(l.amostra));
-          if (e) { l.os = txt(e.os); l.entradaId = txt(e.id); }
+          if (e) { l.os = txt(e.os); l.entradaId = txt(e.entradaId); }
         }
       }
       const linhas = [

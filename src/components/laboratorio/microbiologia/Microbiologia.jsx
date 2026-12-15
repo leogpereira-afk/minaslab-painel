@@ -13,11 +13,11 @@
 import { Paginacao } from "../qualidade/comum.jsx";
 import { usePagina } from "./paginas.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FlaskConical, BookOpen, Users, CalendarPlus, Upload } from "lucide-react";
+import { FlaskConical, BookOpen, Users, CalendarPlus, Upload, Link2 } from "lucide-react";
 import { Segmented, CarregandoModulo, ErroModulo, Modal, Aviso, Empty } from "../../ui.jsx";
 import { dataHora } from "../../../lib/laboratorioEntradas.js";
 import { MATRIZES, FAMILIAS, nomeMatriz } from "../../../../supabase/functions/_shared/mb-regras.mjs";
-import { lerPainel, lerPapeis, salvarPapeis, abrirAno, importarCadernos } from "../../../services/microbiologia.js";
+import { lerPainel, lerPapeis, salvarPapeis, abrirAno, importarCadernos, vincularImportados } from "../../../services/microbiologia.js";
 import CadernoParametro from "./CadernoParametro.jsx";
 import Rastreabilidade from "./Rastreabilidade.jsx";
 import Verificacoes from "./Verificacoes.jsx";
@@ -81,7 +81,9 @@ export default function Microbiologia() {
   const [virada, setVirada] = useState(false);
   const [escolher, setEscolher] = useState(null); // amostra sem parâmetros: escolher o caderno
   const [aviso, setAviso] = useState(null);
-  const carregar = useCallback(() => { setErro(""); lerPainel(ano).then(setD).catch((e) => setErro(e.message)); }, [ano]);
+  const [verLancadas, setVerLancadas] = useState(false);
+  const [vinculando, setVinculando] = useState(false);
+  const carregar = useCallback(() => { setErro(""); lerPainel(ano, verLancadas).then(setD).catch((e) => setErro(e.message)); }, [ano, verLancadas]);
   useEffect(() => { carregar(); }, [carregar]);
 
   const amostrasDaMatriz = useMemo(() => {
@@ -92,6 +94,15 @@ export default function Microbiologia() {
 
   const pagFila = usePagina(d?.fila, 24);
   const [importando, setImportando] = useState("");
+  const vincular = async () => {
+    setVinculando(true);
+    try {
+      const { relatorio: r } = await vincularImportados();
+      setAviso({ tipo: "ok", texto: `Vínculo concluído: ${r.vinculados} lançamento(s) ligados à amostra da Entrada, ${r.jaVinculados} já estavam, ${r.semEntrada} sem entrada correspondente e ${r.ambiguos} com número repetido em duas entradas (esses ficaram sem vínculo).` });
+      carregar();
+    } catch (e) { setAviso({ tipo: "erro", texto: e.message }); } finally { setVinculando(false); }
+  };
+
   const importarPlanilhas = async (file) => {
     if (!file) return;
     setImportando("Lendo o arquivo…");
@@ -150,7 +161,12 @@ export default function Microbiologia() {
 
       {aba === "fila" && (
         <section className="space-y-3">
-          <p className="text-sm text-slate-600">Amostras recebidas nas Entradas que ainda têm ensaio de micro para lançar. Os ensaios vêm da Ficha de Coleta (só os internos). Amostra sem ficha: escolha o caderno.</p>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <p className="flex-1 text-sm text-slate-600">Amostras recebidas nas Entradas que ainda têm ensaio de micro para lançar. Os ensaios vêm da Ficha de Coleta (só os internos). Amostra sem ficha: escolha o caderno. Amostra sem ficha que já tem lançamento sai da fila.</p>
+            <button type="button" className="btn-outline whitespace-nowrap text-xs" aria-pressed={verLancadas} onClick={() => setVerLancadas((x) => !x)}>
+              {verLancadas ? "esconder as já lançadas" : "ver as já lançadas"}
+            </button>
+          </div>
           {!d.fila.length && <Empty>Nenhuma amostra esperando lançamento{d.somenteLeitura ? " (cadernos encerrados)" : ""}.</Empty>}
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {pagFila.itens.map((f) => (
@@ -161,7 +177,12 @@ export default function Microbiologia() {
                   <FlaskConical size={16} className="shrink-0 text-violet-600" aria-hidden="true" />
                 </div>
                 {f.semParametros ? (
-                  <button type="button" className="btn-outline w-full text-xs" disabled={d.somenteLeitura} onClick={() => setEscolher(f)}>Sem ficha: escolher o caderno</button>
+                  <>
+                    {!!f.cadernosLancados?.length && (
+                      <p className="rounded-lg bg-teal-50 p-2 text-xs text-teal-900">Já lançado: {f.cadernosLancados.map((id) => d.catalogo.find((p) => p.id === id)?.nome || id).join(" · ")}</p>
+                    )}
+                    <button type="button" className="btn-outline w-full text-xs" disabled={d.somenteLeitura} onClick={() => setEscolher(f)}>Sem ficha: escolher o caderno</button>
+                  </>
                 ) : (
                   <ul className="space-y-2">
                     {f.pendentes.map((x) => (
@@ -191,6 +212,12 @@ export default function Microbiologia() {
                   <input type="file" accept=".json,application/json" className="sr-only" onChange={(e) => importarPlanilhas(e.target.files?.[0])} />
                 </label>
               )}
+            </div>
+          )}
+          {d.sou.direcao && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-slate-300 p-3 text-xs text-slate-600">
+              <span className="flex-1">Vincula os lançamentos importados de 2026 às amostras das Entradas, pelo número da amostra. Pode rodar quantas vezes quiser: só preenche o que está vazio. Número que aparece em duas entradas não é vinculado.</span>
+              <button type="button" className="btn-outline inline-flex h-9 items-center gap-1.5" disabled={vinculando} onClick={vincular}><Link2 size={14} aria-hidden="true" />{vinculando ? "Vinculando…" : "Vincular importados"}</button>
             </div>
           )}
           <Segmented opcoes={MATRIZES.map((m) => ({ valor: m.id, rotulo: `${m.nome} · ${d.catalogo.filter((p) => p.matriz === m.id).length}` }))} valor={matriz} onChange={setMatriz} />
