@@ -635,3 +635,31 @@ test("lançamento antigo sem variante usada não quebra a leitura", () => {
   const l = { lidoEm: "2026-03-01T10:00", resultado: { valor: 120 }, verificacao: { d1: 120, d2: 118, rlog: 0.007, parecer: "ACEITO" } };
   assert.ok(linhaVerificacao(l, p));
 });
+
+/* As 279 divergências da importação de 2026, por grupo. Um caso real de cada. */
+
+test("divergência de CTB some com a variante da planilha", () => {
+  // da planilha: DT 112/108, DL zerada → a planilha emitiu 55
+  const r = calcular(par("agua-ctb"), cfg("agua-ctb", { varianteCalculo: "planilha2026" }),
+    { volume: 1, diluicoes: [{ fator: 1, placas: [112, 108] }, { fator: 0.1, placas: [0, 0] }] });
+  assert.equal(r.valor, 55);
+});
+
+test("divergência de membrana acima de 200 some sem o teto", () => {
+  const r = calcular(par("agua-colif-totais-ufc"), cfg("agua-colif-totais-ufc", { varianteCalculo: "planilha2026" }), { colonias: 240, volume: 100 });
+  assert.equal(r.valor, 240);
+  assert.ok(!r.estimado);
+});
+
+test("divergência de esporos some com o fator 1", () => {
+  // linha real: 22 colônias em 0,001 mL → 22000 UFC/mL
+  const r = calcular(par("agua-esporos"), cfg("agua-esporos", { varianteCalculo: "planilha2026" }), { colonias: 22, volume: 0.001 });
+  assert.equal(r.valor, 22000);
+});
+
+test("NMP continua pela tabela cadastrada, não pelo texto digitado na planilha", () => {
+  // A planilha de 2026 digitava 0-0-0 como <1,8, <1,9, <1,5 e <0,30 em linhas diferentes.
+  // Decisão da spec: aqui vale a tabela do POP-LAB-061, sempre o mesmo valor.
+  const r = calcular(par("agua-colif-totais-nmp"), cfg("agua-colif-totais-nmp"), { series: [0, 0, 0], diluicao: 10 });
+  assert.equal(r.texto, "< 1,8");
+});
