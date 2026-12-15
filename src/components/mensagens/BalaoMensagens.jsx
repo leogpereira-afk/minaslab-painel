@@ -1,7 +1,7 @@
 // Balão de mensagens no canto da tela, em qualquer página do painel (menos na própria tela de Mensagens).
 // Fechado: mostra as últimas mensagens não lidas empilhadas acima dele, para ler sem clicar.
 // Aberto: lista das conversas e a conversa inteira ali mesmo, com resposta. "Abrir em Mensagens" leva à tela completa.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Maximize2, MessageCircle, Search, X } from "lucide-react";
 import { clsx } from "clsx";
@@ -17,6 +17,26 @@ import { useContagemMensagens } from "./VigiaMensagens.jsx";
 const CHAVE_OCULTAS = "ml_balao_ocultas";
 const lerOcultas = () => { try { return sessionStorage.getItem(CHAVE_OCULTAS) || ""; } catch { return ""; } };
 const gravarOcultas = (v) => { try { sessionStorage.setItem(CHAVE_OCULTAS, v); } catch { /* sem armazenamento: some só até recarregar */ } };
+
+// Posição do botão: dá para arrastar para qualquer lugar da tela (não tampar paginação, botões…).
+// Guardada como fração da área livre (0 a 1), para continuar no mesmo canto se a janela mudar de tamanho.
+const CHAVE_POSICAO = "ml_balao_posicao";
+const TAM = 56, MARGEM = 16, ARRASTO_MIN = 6;
+const lerPosicao = () => {
+  try { const p = JSON.parse(localStorage.getItem(CHAVE_POSICAO) || "null"); return p && Number.isFinite(p.fx) && Number.isFinite(p.fy) ? p : null; } catch { return null; }
+};
+const gravarPosicao = (p) => { try { if (p) localStorage.setItem(CHAVE_POSICAO, JSON.stringify(p)); else localStorage.removeItem(CHAVE_POSICAO); } catch { /* sem armazenamento: vale até recarregar */ } };
+const limitar = (v, a, b) => Math.max(a, Math.min(b, v));
+function tela() { return { w: window.innerWidth, h: window.innerHeight }; }
+function emPixels(p, t) {
+  const livreW = t.w - TAM - 2 * MARGEM, livreH = t.h - TAM - 2 * MARGEM;
+  const f = p || { fx: 1, fy: 1 }; // padrão: canto de baixo, à direita
+  return { x: MARGEM + f.fx * livreW, y: MARGEM + f.fy * livreH };
+}
+function emFracao(x, y, t) {
+  const livreW = Math.max(1, t.w - TAM - 2 * MARGEM), livreH = Math.max(1, t.h - TAM - 2 * MARGEM);
+  return { fx: limitar((x - MARGEM) / livreW, 0, 1), fy: limitar((y - MARGEM) / livreH, 0, 1) };
+}
 
 function Previa({ c, aoAbrir }) {
   return (
@@ -98,6 +118,45 @@ export default function BalaoMensagens() {
   const [ocultas, setOcultas] = useState(lerOcultas);
   const [usuarios, setUsuarios] = useState([]);
 
+  // ---- arrastar o botão
+  const [posicao, setPosicao] = useState(lerPosicao);
+  const [ao, setAo] = useState(null); // posição em pixels enquanto arrasta
+  const [t, setT] = useState(tela);
+  const arrasto = useRef(null); // { x0, y0, bx, by, moveu }
+  const acabouDeArrastar = useRef(false);
+  useEffect(() => { const r = () => setT(tela()); window.addEventListener("resize", r); return () => window.removeEventListener("resize", r); }, []);
+  const base = emPixels(posicao, t);
+  const bx = ao ? ao.x : base.x, by = ao ? ao.y : base.y;
+  const aDireita = bx + TAM / 2 > t.w / 2, embaixo = by + TAM / 2 > t.h / 2;
+  const segurar = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    arrasto.current = { x0: e.clientX, y0: e.clientY, bx, by, moveu: false };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+  const mover = (e) => {
+    const a = arrasto.current;
+    if (!a) return;
+    const dx = e.clientX - a.x0, dy = e.clientY - a.y0;
+    if (!a.moveu && Math.hypot(dx, dy) < ARRASTO_MIN) return;
+    a.moveu = true;
+    setAo({ x: limitar(a.bx + dx, MARGEM, t.w - TAM - MARGEM), y: limitar(a.by + dy, MARGEM, t.h - TAM - MARGEM) });
+  };
+  const soltar = () => {
+    const a = arrasto.current;
+    arrasto.current = null;
+    if (!a?.moveu || !ao) { setAo(null); return; }
+    const nova = emFracao(ao.x, ao.y, t);
+    setPosicao(nova); gravarPosicao(nova); setAo(null);
+    acabouDeArrastar.current = true; // o clique que vem depois de arrastar não abre o balão
+    setTimeout(() => { acabouDeArrastar.current = false; }, 0);
+  };
+  // Prévias e janela abrem do lado do botão: à esquerda/direita e acima/abaixo dele.
+  const ancora = (largura) => ({
+    ...(aDireita ? { right: limitar(t.w - (bx + TAM), 8, t.w - largura - 8) } : { left: limitar(bx, 8, t.w - largura - 8) }),
+    ...(embaixo ? { bottom: t.h - by + 12 } : { top: by + TAM + 12 }),
+  });
+  const telaPequena = t.w < 640;
+
   const conferir = useCallback(() => avisarContador(), []);
   useEffect(() => {
     if (!aberto || usuarios.length) return;
@@ -119,7 +178,7 @@ export default function BalaoMensagens() {
   return (
     <div className="sem-impressao">
       {!aberto && previas.length > 0 && (
-        <div className="fixed bottom-24 right-4 z-30 flex w-[min(360px,calc(100vw-2rem))] flex-col gap-2 sm:right-6" aria-label="Mensagens novas" role="region">
+        <div className="fixed z-30 flex w-[min(360px,calc(100vw-2rem))] flex-col gap-2" style={ancora(Math.min(360, t.w - 32))} aria-label="Mensagens novas" role="region">
           <div className="flex items-center justify-between px-1">
             <span className="rounded-full bg-white/90 px-2 py-0.5 text-xs font-bold text-slate-700 shadow-sm">{total === 1 ? "1 mensagem nova" : `${contadorTexto(total)} mensagens novas`}</span>
             <button type="button" onClick={ocultar} className="inline-flex items-center gap-1 rounded-full bg-red-600 px-3 py-1.5 text-xs font-bold text-white shadow-md transition hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300" title="Esconder estes avisos (as mensagens continuam em Mensagens)"><X size={14} aria-hidden="true" />Ocultar</button>
@@ -130,7 +189,11 @@ export default function BalaoMensagens() {
       )}
 
       {aberto && (
-        <section className="fixed inset-x-2 bottom-24 top-16 z-40 flex flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200 sm:inset-x-auto sm:right-6 sm:top-auto sm:h-[min(640px,calc(100dvh-8rem))] sm:w-[420px]" aria-label="Mensagens">
+        <section className={clsx("fixed z-40 flex flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200", telaPequena ? "inset-x-2" : "w-[420px]")}
+          style={telaPequena
+            ? (embaixo ? { top: 64, bottom: t.h - by + 12 } : { top: by + TAM + 12, bottom: 16 })
+            : { ...ancora(420), height: Math.min(640, (embaixo ? by : t.h - by - TAM) - 28) }}
+          aria-label="Mensagens">
           <header className="flex items-center gap-2 bg-brand-700 px-3 py-2.5 text-white">
             {conversa
               ? <button type="button" onClick={() => setConversa(null)} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/15" aria-label="Voltar para as conversas"><ArrowLeft size={18} /></button>
@@ -148,8 +211,11 @@ export default function BalaoMensagens() {
         </section>
       )}
 
-      <button type="button" onClick={() => setAberto((v) => !v)} aria-expanded={aberto} aria-label={aberto ? "Fechar mensagens" : total ? `Abrir mensagens, ${total} não lidas` : "Abrir mensagens"} title="Mensagens"
-        className="fixed bottom-5 right-4 z-40 grid h-14 w-14 place-items-center rounded-full bg-brand-700 text-white shadow-xl transition hover:bg-brand-800 sm:right-6">
+      <button type="button" onClick={() => { if (!acabouDeArrastar.current) setAberto((v) => !v); }} aria-expanded={aberto}
+        aria-label={aberto ? "Fechar mensagens" : total ? `Abrir mensagens, ${total} não lidas` : "Abrir mensagens"} title="Mensagens · arraste para mudar de lugar"
+        onPointerDown={segurar} onPointerMove={mover} onPointerUp={soltar} onPointerCancel={() => { arrasto.current = null; setAo(null); }}
+        style={{ left: bx, top: by, touchAction: "none" }}
+        className={clsx("fixed z-40 grid h-14 w-14 select-none place-items-center rounded-full bg-brand-700 text-white shadow-xl hover:bg-brand-800", ao ? "cursor-grabbing scale-110 opacity-90" : "cursor-pointer transition-colors")}>
         {aberto ? <X size={24} aria-hidden="true" /> : <MessageCircle size={26} aria-hidden="true" />}
         {!aberto && total > 0 && <span className="absolute -right-1 -top-1 grid h-6 min-w-[24px] place-items-center rounded-full border-2 border-white bg-red-600 px-1 text-xs font-bold" aria-hidden="true">{contadorTexto(total)}</span>}
       </button>
