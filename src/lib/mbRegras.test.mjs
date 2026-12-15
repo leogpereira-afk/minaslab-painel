@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   CATALOGO, versaoInicial, calcular, avaliarDuplicata, duplicataDoLancamento, conferir, podeLancar,
   cadernosDoParametroDaFicha, filaAmostras, resumoCadernos, titulo, MATRIZES, tipoVerificacao, linhaVerificacao, VERIFICACOES,
-  variantesDa, variantePadrao,
+  variantesDa, variantePadrao, memoriaCalculo,
 } from "../../supabase/functions/_shared/mb-regras.mjs";
 
 const par = (id) => CATALOGO.find((p) => p.id === id);
@@ -575,4 +575,30 @@ test("variantesDa: famílias sem conta não têm variante", () => {
   assert.deepEqual(variantesDa(par("agua-colif-totais-pa")), []);
   assert.deepEqual(variantesDa(par("meios-tsa")), []);
   assert.ok(variantesDa(par("agua-ctb")).some((v) => v.id === "iso7218"));
+});
+
+test("memória do CTB mostra a conta com os números do lançamento", () => {
+  assert.equal(memoriaCalculo(par("agua-ctb"), cfg("agua-ctb", { varianteCalculo: "planilha2026" }),
+    { volume: 1, diluicoes: [{ fator: 1, placas: [2450, 2453] }, { fator: 0.1, placas: [249, 242] }] }),
+  "((2450 + 2453) ÷ 2 + ((249 + 242) ÷ 2) × 10) ÷ 2 = 2453,25");
+});
+
+test("memória da membrana mostra colônias, volume e fator", () => {
+  assert.equal(memoriaCalculo(par("agua-ecoli-ufc"), cfg("agua-ecoli-ufc", { varianteCalculo: "planilha2026" }), { colonias: 12, volume: 100 }),
+    "(12 ÷ 100) × 100 = 12");
+});
+
+test("memória com divisor zero não devolve Infinity nem NaN", () => {
+  const m = memoriaCalculo(par("agua-ecoli-ufc"), cfg("agua-ecoli-ufc", { varianteCalculo: "planilha2026" }), { colonias: 12, volume: 0 });
+  assert.ok(!/Infinity|NaN/.test(m), m);
+});
+
+test("memória vazia quando a família não tem variante", () => {
+  assert.equal(memoriaCalculo(par("agua-colif-totais-pa"), {}, { resultado: "A" }), "");
+});
+
+test("memória do NMP mostra a combinação e o valor da tabela", () => {
+  const m = memoriaCalculo(par("agua-colif-totais-nmp"), cfg("agua-colif-totais-nmp"), { series: [5, 5, 2], diluicao: 10 });
+  assert.match(m, /5-5-2/);
+  assert.match(m, /540/);
 });

@@ -272,47 +272,103 @@ function nmpTabela(cfg, l) {
   return { valor: /^[<>]/.test(texto) ? undefined : valor ?? undefined, texto, menorQueLq: texto.startsWith("<"), maiorQue: texto.startsWith(">"), combinacao: chave };
 }
 
+/* Memória de cálculo: a mesma conta com os números do lançamento, para o analista e o
+   auditor verem de onde veio o resultado. Vazia quando não há conta a mostrar
+   (erro, < LQ, acima da trava) — nunca mostra Infinity nem NaN. */
+const f = (v) => formatar(v);
+const somaDe = (xs) => xs.join(" + ");
+const memContagem = (cfg, l) => {
+  const r = contagemPlanilha(cfg, l);
+  if (!r.valor) return "";
+  const [d1, d2] = lerDiluicoes(l);
+  const parte1 = `(${somaDe(d1.placas)}) ÷ ${d1.placas.length}`;
+  const parte2 = d2 ? ` + ((${somaDe(d2.placas)}) ÷ ${d2.placas.length}) × ${f(d1.fator / d2.fator)}` : "";
+  return `(${parte1}${parte2}) ÷ 2 = ${r.texto}`;
+};
+const memPonderada = (cfg, l) => {
+  const r = placasPonderadaPlanilha(cfg, l);
+  if (!r.valor) return "";
+  const [d1, d2] = lerDiluicoes(l);
+  const n2 = d2 ? d2.placas.length : 0;
+  return `(${somaDe(ds2(l))}) ÷ ((${d1.placas.length} + 0,1 × ${n2}) × ${f(d1.fator)}) = ${r.texto}`;
+};
+const ds2 = (l) => lerDiluicoes(l).flatMap((d) => d.placas);
+const memMembrana = (teto) => (cfg, l) => {
+  const r = membrana(cfg, l, { teto });
+  if (!r.valor || r.maiorQue) return "";
+  const v = cfg.volumeFixo ?? num(l.volume);
+  const atip = num(l.atipicasPresuntivas) ? ` + (${num(l.atipicasConfirmadas)} ÷ ${num(l.atipicasAConfirmar)}) × ${num(l.atipicasPresuntivas)}` : "";
+  return `(${num(l.colonias)}${atip} ÷ ${f(v)}) × ${f(cfg.fator ?? 100)} = ${r.texto}`;
+};
+const memDireta = (cfg, l) => {
+  const r = diretaPlanilha(cfg, l);
+  return r.valor ? `${num(l.colonias)} ÷ ${f(num(l.diluicao) ?? 1)} = ${r.texto}` : "";
+};
+const memIso = (cfg, l) => {
+  const r = placas(cfg, l);
+  if (!r.conta) return "";
+  const { soma, v, n1, n2, d } = r.conta;
+  return `${soma} ÷ (${f(v)} × (${n1} + 0,1 × ${n2}) × ${f(d)}) = ${r.texto}`;
+};
+const memCoagulase = (cfg, l) => {
+  const r = coagulase(cfg, l);
+  if (!r.conta) return "";
+  const { conf, v, d } = r.conta;
+  return `${f(conf)} ÷ (${f(v)} × ${f(d)}) = ${r.texto}`;
+};
+const memNmp = (cfg, l) => {
+  const r = nmpTabela(cfg, l);
+  return r.combinacao ? `combinação ${r.combinacao} na tabela NMP → ${r.texto}` : "";
+};
+
+// A conta do lançamento, pela variante que o parâmetro usa. "" quando não há o que mostrar.
+export function memoriaCalculo(p, cfg = {}, l = {}) {
+  const v = varianteDe(p, cfg);
+  if (!v || (cfg.varianteCalculo && !variantesDa(p).some((x) => x.id === cfg.varianteCalculo))) return "";
+  try { return v.memoria(cfg, l) || ""; } catch { return ""; }
+}
+
 const DIL2 = [{ fator: 1, placas: [2450, 2453] }, { fator: 0.1, placas: [249, 242] }];
 export const VARIANTES = {
   UFC_PLACAS: [
     { id: "planilha2026", nome: "Planilha 2026 · contagem total", padrao: true, origem: "CDA-MB-003 Rev. 01",
       formula: "((DT1 + DT2) ÷ 2 + ((DL1 + DL2) ÷ 2) × 10) ÷ 2",
       variaveis: ["DT1, DT2 = duplicata da diluição direta", "DL1, DL2 = duplicata da diluição seguinte", `Trava: DT1 ≥ ${TRAVA_CONTAGEM} → "> ${TRAVA_CONTAGEM}"`, "Resultado zero → < LQ"],
-      exemplo: { volume: 1, diluicoes: DIL2 }, calc: contagemPlanilha },
+      exemplo: { volume: 1, diluicoes: DIL2 }, calc: contagemPlanilha, memoria: memContagem },
     { id: "placasPonderada", nome: "Planilha 2026 · placas ponderadas", origem: "CDA-MBA-004 / CDA-MBA-011",
       formula: "soma das placas ÷ ((n₁ + 0,1 × n₂) × diluição)",
       variaveis: ["soma = todas as colônias contadas nas duas diluições", "n₁, n₂ = nº de placas de cada diluição", "diluição = fator da 1ª diluição"],
-      exemplo: { diluicoes: [{ fator: 0.1, placas: [194, 194] }, { fator: 0.01, placas: [0, 0] }] }, calc: placasPonderadaPlanilha },
+      exemplo: { diluicoes: [{ fator: 0.1, placas: [194, 194] }, { fator: 0.01, placas: [0, 0] }] }, calc: placasPonderadaPlanilha, memoria: memPonderada },
     { id: "iso7218", nome: "ISO 7218 · média ponderada com faixa contável", origem: "ISO 7218 / POP-LAB-056",
       formula: "ΣC ÷ (V × (n₁ + 0,1 × n₂) × d)",
       variaveis: ["ΣC = colônias das placas dentro da faixa contável", "V = volume inoculado (mL)", "d = fator da 1ª diluição contável", "Nenhuma placa na faixa mínima → resultado estimado"],
-      exemplo: { volume: 1, diluicoes: [{ fator: 1, placas: [150, 160] }, { fator: 0.1, placas: [16, 14] }] }, calc: (cfg, l) => placas(cfg, l) },
+      exemplo: { volume: 1, diluicoes: [{ fator: 1, placas: [150, 160] }, { fator: 0.1, placas: [16, 14] }] }, calc: (cfg, l) => placas(cfg, l), memoria: memIso },
     { id: "coagulase", nome: "Planilha 2026 · Staphylococcus coagulase +", origem: "CDA-MBA-007 Rev. 00",
       formula: "confirmadas ÷ (volume × diluição), confirmadas = (típ. pos ÷ típ. testadas) × típ. placa + (atíp. pos ÷ atíp. testadas) × atíp. placa",
       variaveis: ["típ./atíp. placa = colônias contadas na placa", "típ./atíp. testadas = colônias levadas à coagulase", "típ./atíp. pos = colônias com coagulase positiva"],
-      exemplo: { tipicasPlaca: 20, tipicasTestadas: 5, tipicasPositivas: 4, volume: 1, diluicao: 1 }, calc: (cfg, l) => coagulase(cfg, l) },
+      exemplo: { tipicasPlaca: 20, tipicasTestadas: 5, tipicasPositivas: 4, volume: 1, diluicao: 1 }, calc: (cfg, l) => coagulase(cfg, l), memoria: memCoagulase },
   ],
   UFC_FILTRACAO: [
     { id: "planilha2026", nome: "Planilha 2026 · membrana filtrante", padrao: true, origem: "CDA-MB-007 / CDA-MB-015",
       formula: "(colônias ÷ volume filtrado) × fator",
       variaveis: ["colônias = contagem na membrana, mais as atípicas confirmadas", "volume filtrado em mL", "fator = 100 para UFC/100 mL; 1 quando o resultado é por mL ou por placa", "Sem teto de colônias: a planilha de 2026 não trava a contagem"],
-      exemplo: { colonias: 12, volume: 100 }, calc: (cfg, l) => membrana(cfg, l, { teto: false }) },
+      exemplo: { colonias: 12, volume: 100 }, calc: (cfg, l) => membrana(cfg, l, { teto: false }), memoria: memMembrana(false) },
     { id: "pop056", nome: "POP-LAB-056 · membrana com máximo de colônias", origem: "POP-LAB-052/055/056/059/060",
       formula: "(colônias ÷ volume filtrado) × fator, limitado ao máximo de colônias",
       variaveis: ["Acima do máximo cadastrado o resultado sai como \"> valor\" e estimado"],
-      exemplo: { colonias: 250, volume: 100 }, calc: (cfg, l) => membrana(cfg, l, { teto: true }) },
+      exemplo: { colonias: 250, volume: 100 }, calc: (cfg, l) => membrana(cfg, l, { teto: true }), memoria: memMembrana(true) },
   ],
   UFC_DIRETA: [
     { id: "planilha2026", nome: "Planilha 2026 · contagem direta", padrao: true, origem: "CDA-MBA-001 / CDA-MBA-002",
       formula: "colônias ÷ diluição",
       variaveis: ["colônias = contagem da placa", "diluição = fator da diluição semeada"],
-      exemplo: { colonias: 48, diluicao: 0.1 }, calc: diretaPlanilha },
+      exemplo: { colonias: 48, diluicao: 0.1 }, calc: diretaPlanilha, memoria: memDireta },
   ],
   NMP: [
     { id: "tabelaCadastrada", nome: "Tabela NMP do POP cadastrada", padrao: true, origem: "POP-LAB-061 / POP-LAB-053 Rev. 02",
       formula: "valor da tabela para a combinação de tubos positivos, escalado pela diluição inicial",
       variaveis: ["3 séries de tubos positivos", "A planilha de 2026 não calcula: o valor era digitado à mão, e a mesma combinação aparece com valores diferentes"],
-      exemplo: { series: [5, 5, 2], diluicao: 10 }, calc: nmpTabela },
+      exemplo: { series: [5, 5, 2], diluicao: 10 }, calc: nmpTabela, memoria: memNmp },
   ],
 };
 
@@ -389,7 +445,7 @@ function placas(cfg, l) {
   const n1 = p1.placas.length, n2 = p2 ? p2.placas.filter((c) => c <= max).length : 0;
   const soma = todas.reduce((s, c) => s + c, 0);
   const valor = soma / (v * (n1 + 0.1 * n2) * p1.fator);
-  return { valor, texto: formatar(valor), estimado: false };
+  return { valor, texto: formatar(valor), estimado: false, conta: { soma, v, n1, n2, d: p1.fator } };
 }
 
 // Staphylococcus: colônias confirmadas = (típicas positivas ÷ típicas testadas) × típicas na placa
@@ -405,7 +461,7 @@ function coagulase(cfg, l) {
   const conf = (tp ? (tpos / tt) * tp : 0) + (ap ? (apos / at) * ap : 0);
   if (conf === 0) return { texto: lqTexto(cfg), menorQueLq: true };
   const valor = Math.round((conf / (v * d)) * 1e6) / 1e6;
-  return { valor, texto: formatar(valor) };
+  return { valor, texto: formatar(valor), conta: { conf, v, d } };
 }
 
 // Resultado do lançamento inteiro: um resultado, dois (Termotolerantes e E. coli) ou a soma (acidófilas).
