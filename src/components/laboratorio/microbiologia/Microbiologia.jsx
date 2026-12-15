@@ -12,11 +12,11 @@
 import { Paginacao } from "../qualidade/comum.jsx";
 import { usePagina } from "./paginas.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FlaskConical, BookOpen, Users, CalendarPlus } from "lucide-react";
+import { FlaskConical, BookOpen, Users, CalendarPlus, Upload } from "lucide-react";
 import { Segmented, CarregandoModulo, ErroModulo, Modal, Aviso, Empty } from "../../ui.jsx";
 import { dataHora } from "../../../lib/laboratorioEntradas.js";
 import { MATRIZES, FAMILIAS, nomeMatriz } from "../../../../supabase/functions/_shared/mb-regras.mjs";
-import { lerPainel, lerPapeis, salvarPapeis, abrirAno } from "../../../services/microbiologia.js";
+import { lerPainel, lerPapeis, salvarPapeis, abrirAno, importarCadernos } from "../../../services/microbiologia.js";
 import CadernoParametro from "./CadernoParametro.jsx";
 import Rastreabilidade from "./Rastreabilidade.jsx";
 import Verificacoes from "./Verificacoes.jsx";
@@ -89,6 +89,17 @@ export default function Microbiologia() {
   }, [d]);
 
   const pagFila = usePagina(d?.fila, 24);
+  const [importando, setImportando] = useState("");
+  const importarPlanilhas = async (file) => {
+    if (!file) return;
+    setImportando("Lendo o arquivo…");
+    try {
+      const dados = JSON.parse(await file.text());
+      const r = await importarCadernos(dados, (f, t) => setImportando(`Importando… parte ${f} de ${t}`));
+      setAviso({ tipo: "ok", texto: `Importação concluída: ${r.lancamentos} lançamentos (${r.comOs} com OS das Entradas) e ${r.verificacoes} linhas de verificação. O que já existia não foi alterado.` });
+      carregar();
+    } catch (e) { setAviso({ tipo: "erro", texto: e.message || "Não foi possível ler o arquivo." }); } finally { setImportando(""); }
+  };
 
   if (erro) return <ErroModulo mensagem={erro} aoTentar={carregar} />;
   if (!d) return <CarregandoModulo />;
@@ -169,6 +180,16 @@ export default function Microbiologia() {
 
       {aba === "cadernos" && (
         <section className="space-y-3">
+          {d.sou.direcao && !Object.values(d.resumo).some((r) => r.total) && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-slate-300 p-3 text-xs text-slate-600">
+              <span className="flex-1">Direção: importe os lançamentos de 2026 das planilhas CA-MB com o arquivo <b>importacao-cadernos-2026.json</b>. O resultado gravado é o que a planilha calculou; onde o cálculo do sistema diverge, o lançamento entra com a pendência registrada.</span>
+              {importando ? <span className="font-semibold text-teal-800">{importando}</span> : (
+                <label className="btn-outline inline-flex h-9 cursor-pointer items-center gap-1.5"><Upload size={14} aria-hidden="true" />Importar cadernos 2026
+                  <input type="file" accept=".json,application/json" className="sr-only" onChange={(e) => importarPlanilhas(e.target.files?.[0])} />
+                </label>
+              )}
+            </div>
+          )}
           <Segmented opcoes={MATRIZES.map((m) => ({ valor: m.id, rotulo: `${m.nome} · ${d.catalogo.filter((p) => p.matriz === m.id).length}` }))} valor={matriz} onChange={setMatriz} />
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {doMatriz.map((p) => {

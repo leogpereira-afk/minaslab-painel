@@ -504,3 +504,101 @@ export function linhaVerificacao(l, p) {
     status: l.status, nc: l.ncCodigo || null,
   };
 }
+
+/* ------------------------------------------------------------ importação das planilhas 2026
+   Os cadernos de 2026 foram escritos em planilha. O resultado importado é SEMPRE o que a
+   planilha calculou; o cálculo do sistema entra só como conferência, e a diferença fica
+   registrada em `pendencias` para a Qualidade revisar. Nada é recalculado por cima. */
+const cortaMb = (v, n = 300) => String(v ?? "").trim().slice(0, n);
+const dataHoraMb = (v) => (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(String(v ?? "")) ? String(v).slice(0, 16) : "");
+const listaMb = (v, n, max = 300) => (Array.isArray(v) ? v.slice(0, n).map((x) => cortaMb(x, max)).filter(Boolean) : []);
+
+export function limparLancamentoImportado(r = {}) {
+  const p = parametroPorId(r.parametro);
+  if (!p || !/^mbl-imp-[0-9a-f]{12}$/.test(String(r.id || ""))) return null;
+  const res = r.resultado && typeof r.resultado === "object" ? r.resultado : {};
+  return {
+    id: r.id, parametro: p.id, matriz: p.matriz, ano: 2026, numero: Number(r.numero) || null,
+    amostra: cortaMb(r.amostra, 40), os: cortaMb(r.os, 40), entradaId: cortaMb(r.entradaId, 80),
+    incubadoEm: dataHoraMb(r.incubadoEm), lidoEm: dataHoraMb(r.lidoEm),
+    leituras: r.leituras && typeof r.leituras === "object" ? r.leituras : {},
+    leiturasPlanilha: r.leiturasPlanilha && typeof r.leiturasPlanilha === "object" ? r.leiturasPlanilha : {},
+    provas: Object.fromEntries(Object.entries(r.provas || {}).slice(0, 30).map(([k, v]) => [cortaMb(k, 40), cortaMb(v, 40)])),
+    resultado: { texto: cortaMb(res.texto, 120), valor: Number.isFinite(res.valor) ? res.valor : undefined, menorQueLq: !!res.menorQueLq, origem: "planilha" },
+    resultadoSistema: res.texto !== undefined && r.resultadoSistema ? cortaMb(r.resultadoSistema, 120) : null,
+    branco: ["A", "P"].includes(r.branco) ? r.branco : "",
+    controlePositivo: ["POSITIVO", "NEGATIVO"].includes(r.controlePositivo) ? r.controlePositivo : "",
+    controleNegativo: ["POSITIVO", "NEGATIVO"].includes(r.controleNegativo) ? r.controleNegativo : "",
+    cepas: cortaMb(r.cepas), lotes: cortaMb(r.lotes), equipamentos: listaMb(r.equipamentos, 20, 40),
+    vidrarias: cortaMb(r.vidrarias, 120), observacao: cortaMb(r.observacao, 600),
+    analistaNome: cortaMb(r.analistaNome, 80), aprovadoPorNome: cortaMb(r.aprovadoPorNome, 80),
+    status: r.aprovadoPorNome ? "APROVADO" : "AGUARDANDO_APROVACAO",
+    pendencias: listaMb(r.pendencias, 20), temAlerta: (r.pendencias || []).length > 0,
+    origem: "IMPORTADO_PLANILHA", arquivo: cortaMb(r.arquivo, 120), aba: cortaMb(r.aba, 60), linha: Number(r.linha) || null,
+    analista: "importacao", aprovadoPor: r.aprovadoPorNome ? "planilha" : null, conferencia: [], revisao: 0, revisoes: [],
+  };
+}
+
+// Linha de uma aba VERIFICAÇÃO (FM-LAB-029/030) como veio da planilha: D1, D2, RLog e parecer
+// são os da planilha. Não tem lançamento no sistema por trás, então fica como registro próprio.
+export function limparVerificacaoImportada(r = {}) {
+  if (!/^mbv-imp-[0-9a-f]{12}$/.test(String(r.id || "")) || !VERIFICACOES[r.tipo] || !MATRIZES.some((m) => m.id === r.matriz)) return null;
+  const n = (v) => (Number.isFinite(Number(v)) && String(v).trim() !== "" ? Number(v) : null);
+  return {
+    id: r.id, ano: 2026, tipo: r.tipo, matriz: r.matriz, parametro: null, metodo: cortaMb(r.metodo, 120),
+    data: /^\d{4}-\d{2}-\d{2}/.test(String(r.data || "")) ? String(r.data).slice(0, 10) : "",
+    os: "", amostra: cortaMb(r.amostra, 60),
+    d1: typeof r.d1 === "number" ? r.d1 : cortaMb(r.d1, 40), d2: typeof r.d2 === "number" ? r.d2 : cortaMb(r.d2, 40),
+    l1: n(r.l1), l2: n(r.l2), rlog: n(r.rlog), limite: n(r.limite),
+    parecer: cortaMb(r.parecer, 30) || "—", alerta: false, motivo: null,
+    observacao: cortaMb(r.observacao, 300) || null, analista: cortaMb(r.analista, 80), aprovacao: cortaMb(r.aprovacao, 80) || null,
+    status: r.aprovacao ? "APROVADO" : "AGUARDANDO_APROVACAO", nc: null,
+    origem: "IMPORTADO_PLANILHA", arquivo: cortaMb(r.arquivo, 120), aba: cortaMb(r.aba, 60), linha: Number(r.linha) || null,
+  };
+}
+
+/* ------------------------------------------------------------ carta controle de precisão
+   FM-LAB-028: o critério do ano é 3,27 × média do RLog dos primeiros N pares (N = 15 na planilha).
+   O sistema calcula sozinho a partir das duplicatas do caderno; a Qualidade aprova o valor. */
+export const PARES_CRITERIO = 15;
+export const FATOR_CRITERIO = 3.27;
+
+// Só entram pares com contagem nos dois lados: duplicata com os dois resultados abaixo do LQ
+// não mede precisão (a planilha também escolhia pares com contagem).
+const parValido = (l) => Number.isFinite(l.rlog) && l.parecer !== "NÃO APLICÁVEL" && /^\d{4}-\d{2}-\d{2}/.test(String(l.data || ""))
+  && !(Number(l.d1) === 0 && Number(l.d2) === 0);
+
+export function criterioPrecisao(linhas, { pares = PARES_CRITERIO, fator = FATOR_CRITERIO } = {}) {
+  const usadas = (linhas || [])
+    .filter(parValido)
+    .sort((a, b) => String(a.data).localeCompare(String(b.data)))
+    .slice(0, pares);
+  if (usadas.length < pares) return { pares: usadas.length, faltam: pares - usadas.length, media: null, limite: null, completo: false };
+  const media = usadas.reduce((s, l) => s + l.rlog, 0) / usadas.length;
+  return { pares: usadas.length, faltam: 0, media: Math.round(media * 1e6) / 1e6, limite: Math.round(media * fator * 1e4) / 1e4, completo: true, de: usadas[0].data, ate: usadas.at(-1).data };
+}
+
+// Pontos da carta: cada duplicata em ordem de data, com a linha da média e a do limite.
+export function cartaPrecisao(linhas, limite) {
+  const pontos = (linhas || [])
+    .filter((l) => Number.isFinite(l.rlog) && /^\d{4}-\d{2}-\d{2}/.test(String(l.data || "")))
+    .sort((a, b) => String(a.data).localeCompare(String(b.data)))
+    .map((l, i) => ({ i: i + 1, data: String(l.data || "").slice(0, 10), rlog: l.rlog, amostra: l.amostra, metodo: l.metodo, id: l.id,
+      fora: limite != null && l.rlog > limite, alerta: limite != null && l.rlog <= limite && l.rlog >= 0.8 * limite }));
+  const media = pontos.length ? Math.round((pontos.reduce((s, p) => s + p.rlog, 0) / pontos.length) * 1e6) / 1e6 : null;
+  return { pontos, media, limite: limite ?? null, alerta: limite == null ? null : Math.round(0.8 * limite * 1e4) / 1e4,
+    fora: pontos.filter((p) => p.fora).length, emAlerta: pontos.filter((p) => p.alerta).length };
+}
+
+// Duplicatas P/A por mês: quantas concordaram e quantas não (FM-LAB-030).
+export function concordanciaPorMes(linhas) {
+  const m = new Map();
+  for (const l of linhas || []) {
+    const mes = String(l.data || "").slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(mes)) continue;
+    const x = m.get(mes) || { mes, iguais: 0, diferentes: 0 };
+    if (l.parecer === "ACEITO") x.iguais += 1; else if (l.parecer === "INACEITÁVEL") x.diferentes += 1; else continue;
+    m.set(mes, x);
+  }
+  return [...m.values()].sort((a, b) => a.mes.localeCompare(b.mes)).map((x) => ({ ...x, total: x.iguais + x.diferentes }));
+}

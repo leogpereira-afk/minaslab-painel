@@ -385,3 +385,72 @@ test("conferência do caderno: lote do meio reprovado no CQA bloqueia; fora do C
   assert.equal(c2.find((i) => i.id.startsWith("lote:")).nivel, "pendente");
   assert.equal(podeLancar(c2, ""), true);
 });
+
+import { limparLancamentoImportado, limparVerificacaoImportada } from "../../supabase/functions/_shared/mb-regras.mjs";
+
+test("importação 2026: guarda o resultado da planilha e a diferença como pendência", () => {
+  const bruto = {
+    id: "mbl-imp-0123456789ab", parametro: "agua-ctb", numero: 3, amostra: "00000049/2026", incubadoEm: "2026-01-07T14:10", lidoEm: "2026-01-10T14:12",
+    leituras: { diluicoes: [{ fator: 1, placas: [101, 91] }, { fator: 0.1, placas: [10, 8] }], volume: 1 },
+    resultado: { texto: "93", valor: 93, menorQueLq: false }, resultadoSistema: "95,45",
+    pendencias: ["O cálculo do sistema dá 95,45; a planilha registrou 93."], analistaNome: "Victória", aprovadoPorNome: "Lidyane",
+    branco: "A", controlePositivo: "POSITIVO", equipamentos: ["LAB013", "LAB020"], hack: 1, analista: "alguem", status: "APROVADO",
+  };
+  const r = limparLancamentoImportado(bruto);
+  assert.equal(r.resultado.texto, "93");          // o valor da planilha é o que vale
+  assert.equal(r.resultado.origem, "planilha");
+  assert.equal(r.resultadoSistema, "95,45");
+  assert.equal(r.temAlerta, true);
+  assert.equal(r.status, "APROVADO");
+  assert.equal(r.analista, "importacao");
+  assert.equal(r.aprovadoPor, "planilha");
+  assert.equal(r.hack, undefined);
+  assert.equal(limparLancamentoImportado({ ...bruto, id: "mbl-outro" }), null);
+  assert.equal(limparLancamentoImportado({ ...bruto, parametro: "xxx" }), null);
+});
+
+test("importação 2026: linha da aba VERIFICAÇÃO entra com o RLog e o parecer da planilha", () => {
+  const v = limparVerificacaoImportada({ id: "mbv-imp-0123456789ab", tipo: "UFC", matriz: "AGUA", data: "2026-01-07", metodo: "CTB", amostra: "19/2026", d1: 3, d2: 2, l1: 0.477, l2: 0.301, rlog: 0.176, limite: 0.1553, parecer: "INACEITÁVEL", analista: "Victória", aprovacao: "Lidyane" });
+  assert.equal(v.rlog, 0.176);
+  assert.equal(v.parecer, "INACEITÁVEL");
+  assert.equal(v.status, "APROVADO");
+  assert.equal(limparVerificacaoImportada({ id: "mbv-imp-0123456789ab", tipo: "XX", matriz: "AGUA" }), null);
+});
+
+import { criterioPrecisao, cartaPrecisao, concordanciaPorMes, PARES_CRITERIO } from "../../supabase/functions/_shared/mb-regras.mjs";
+
+const pares = (rlogs) => rlogs.map((r, i) => ({ rlog: r, d1: 10, d2: 12, data: `2026-0${1 + Math.floor(i / 9)}-${String((i % 9) + 1).padStart(2, "0")}`, parecer: "ACEITO", amostra: `${i}/2026` }));
+
+test("critério: par com as duas contagens zeradas não mede precisão e fica de fora", () => {
+  const zeros = Array.from({ length: 10 }, (_, i) => ({ rlog: 0, d1: 0, d2: 0, data: `2026-01-0${(i % 9) + 1}`, parecer: "ACEITO" }));
+  const c = criterioPrecisao([...zeros, ...pares(Array(15).fill(0.05))]);
+  assert.equal(c.media, 0.05);
+  assert.equal(cartaPrecisao([{ rlog: 0.1, data: "", parecer: "ACEITO" }], 0.15).pontos.length, 0);
+});
+
+test("FM-LAB-028: critério = 3,27 × média dos 15 primeiros pares; antes disso fica a definir", () => {
+  assert.equal(criterioPrecisao(pares([0.1, 0.2])).completo, false);
+  assert.equal(criterioPrecisao(pares([0.1, 0.2])).faltam, PARES_CRITERIO - 2);
+  const c = criterioPrecisao(pares(Array(20).fill(0.05)));
+  assert.equal(c.pares, 15);
+  assert.equal(c.media, 0.05);
+  assert.equal(c.limite, 0.1635);
+  assert.equal(criterioPrecisao([...pares(Array(15).fill(0.05)), { rlog: null, parecer: "NÃO APLICÁVEL", data: "2026-01-01" }]).limite, 0.1635);
+});
+
+test("carta controle: pontos em ordem, fora do limite e em alerta (80%)", () => {
+  const c = cartaPrecisao(pares([0.05, 0.14, 0.20]), 0.1553);
+  assert.deepEqual(c.pontos.map((p) => p.i), [1, 2, 3]);
+  assert.equal(c.fora, 1);
+  assert.equal(c.emAlerta, 1);
+  assert.equal(c.alerta, 0.1242);
+  assert.equal(cartaPrecisao(pares([0.05]), null).fora, 0);
+});
+
+test("duplicatas P/A por mês", () => {
+  const r = concordanciaPorMes([
+    { data: "2026-01-05", parecer: "ACEITO" }, { data: "2026-01-20", parecer: "INACEITÁVEL" },
+    { data: "2026-02-02", parecer: "ACEITO" }, { data: "sem data", parecer: "ACEITO" },
+  ]);
+  assert.deepEqual(r, [{ mes: "2026-01", iguais: 1, diferentes: 1, total: 2 }, { mes: "2026-02", iguais: 1, diferentes: 0, total: 1 }]);
+});

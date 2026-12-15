@@ -11,7 +11,8 @@ import { Download } from "lucide-react";
 import { Segmented, CarregandoModulo, ErroModulo, Empty } from "../../ui.jsx";
 import { dataHora } from "../../../lib/laboratorioEntradas.js";
 import { baixarPlanilha } from "../../../lib/planilha.js";
-import { MATRIZES, VERIFICACOES, nomeMatriz } from "../../../../supabase/functions/_shared/mb-regras.mjs";
+import { MATRIZES, VERIFICACOES, nomeMatriz, CRITERIO_PRECISAO_2026 } from "../../../../supabase/functions/_shared/mb-regras.mjs";
+import CartaControle from "./CartaControle.jsx";
 import { lerVerificacoes } from "../../../services/microbiologia.js";
 
 const fmt = (v, casas = 3) => (v === null || v === undefined || v === "" ? "—" : typeof v === "number" ? v.toFixed(casas).replace(".", ",") : String(v));
@@ -24,6 +25,7 @@ export default function Verificacoes({ ano }) {
   const [matriz, setMatriz] = useState("AGUA");
   const [tipo, setTipo] = useState("UFC");
   const [parecer, setParecer] = useState("");
+  const [ver, setVer] = useState("carta"); // carta | tabela
   const carregar = useCallback(() => { setErro(""); setLinhas(null); lerVerificacoes(ano).then(setLinhas).catch((e) => setErro(e.message)); }, [ano]);
   useEffect(() => { carregar(); }, [carregar]);
 
@@ -55,7 +57,10 @@ export default function Verificacoes({ ano }) {
           <Segmented opcoes={MATRIZES.filter((m) => m.id !== "MEIOS").map((m) => ({ valor: m.id, rotulo: `${m.nome} · ${(linhas || []).filter((l) => l.matriz === m.id).length}` }))} valor={matriz} onChange={setMatriz} />
           <Segmented opcoes={Object.values(VERIFICACOES).map((x) => ({ valor: x.id, rotulo: `${x.nome.replace("Verificação ", "")} · ${daMatriz.filter((l) => l.tipo === x.id).length}` }))} valor={tipo} onChange={(t) => { setTipo(t); setParecer(""); }} />
         </div>
-        <button type="button" className="btn-outline inline-flex h-10 items-center gap-1.5" disabled={!lista.length} onClick={baixar}><Download size={15} aria-hidden="true" />Baixar planilha</button>
+        <div className="flex gap-2">
+          <Segmented opcoes={[{ valor: "carta", rotulo: "Carta controle" }, { valor: "tabela", rotulo: "Tabela" }]} valor={ver} onChange={setVer} />
+          <button type="button" className="btn-outline inline-flex h-10 items-center gap-1.5" disabled={!lista.length} onClick={baixar}><Download size={15} aria-hidden="true" />Baixar planilha</button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -72,7 +77,11 @@ export default function Verificacoes({ ano }) {
           ))}
       </div>
 
-      {!lista.length ? <Empty>Nenhuma duplicata {doTipo.length ? "com esse filtro" : `de ${v.nome.replace("Verificação ", "")} em ${nomeMatriz(matriz)} em ${ano}`}. Marque “Amostra em duplicata” ao lançar.</Empty> : (
+      {ver === "carta" && !!doTipo.length && (
+        <CartaControle linhas={doTipo} quantitativa={v.quantitativa} titulo={`${v.nome.replace("Verificação ", "Carta controle · ")} · ${nomeMatriz(matriz)} · ${ano}`}
+          limiteVigente={doTipo.find((l) => l.limite != null)?.limite ?? CRITERIO_PRECISAO_2026[tipo] ?? null} />
+      )}
+      {ver === "carta" ? null : !lista.length ? <Empty>Nenhuma duplicata {doTipo.length ? "com esse filtro" : `de ${v.nome.replace("Verificação ", "")} em ${nomeMatriz(matriz)} em ${ano}`}. Marque “Amostra em duplicata” ao lançar.</Empty> : (
         <div className="overflow-x-auto rounded-xl border bg-white">
           <table className="w-full min-w-[980px] text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
