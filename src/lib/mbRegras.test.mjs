@@ -782,3 +782,22 @@ test("amostra COM ficha continua ensaio a ensaio, mesmo tendo lançamento de out
   assert.equal(f[0].semParametros, false);
   assert.equal(f[0].pendentes[0].nome, "Coliformes Totais");
 });
+
+test("mesmo número repetido dentro da MESMA entrada não vira ambíguo", () => {
+  const e = [{ id: "e1", os: "OS001/2026", recebidoEm: "2026-03-01T10:00", tipos: ["ÁGUA"],
+    amostrasLista: [{ numero: "5372/2026", codigo: "AM00005372/2026", parametros: [] }, { numero: "5372/2026", codigo: "AM00005372/2026", parametros: [] }] }];
+  assert.equal(indiceAmostras(e).get("5372/2026").entradaId, "e1");
+});
+
+test("entrada sem id não entra no índice", () => {
+  const i = indiceAmostras([ent("", "OS001/2026", "5372/2026")]);
+  assert.equal(i.size, 0);
+  assert.equal(vinculoDoLancamento({ amostra: "00005372/2026" }, i).acao, "semEntrada");
+});
+
+test("vincular sempre traz entradaId nos campos", () => {
+  const i = indiceAmostras([ent("e1", "OS001/2026", "5372/2026")]);
+  const r = vinculoDoLancamento({ amostra: "00005372/2026" }, i);
+  assert.equal(r.acao, "vincular");
+  assert.ok(r.campos.entradaId, "campos sem entradaId gravaria vínculo vazio e repetiria toda vez");
+});

@@ -633,10 +633,11 @@ const chaveAmostraNum = (v) => normalizarAmostra(v)?.numero ?? null;
 export function indiceAmostras(entradas, { amostrasDe = amostrasDaEntrada } = {}) {
   const i = new Map();
   for (const e of entradas || []) {
-    if (e.cancelada || e.descartado) continue;
+    if (e.cancelada || e.descartado || !e.id) continue;  // sem id não há vínculo a gravar
     for (const a of amostrasDe(e)) {
       const chave = chaveAmostraNum(a.numero);
       if (!chave) continue;
+      if (i.get(chave)?.entradaId === e.id) continue;     // repetido na mesma entrada: não é ambiguidade
       if (i.has(chave)) { i.set(chave, null); continue; }  // ambíguo, e continua ambíguo
       i.set(chave, { entradaId: e.id, os: e.os || "", codigo: a.codigo || normalizarAmostra(a.numero)?.codigo || "" });
     }

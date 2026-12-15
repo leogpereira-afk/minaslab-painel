@@ -94,12 +94,17 @@ export default function Microbiologia() {
 
   const pagFila = usePagina(d?.fila, 24);
   const [importando, setImportando] = useState("");
-  const vincular = async () => {
+  const vincular = async (simular) => {
     setVinculando(true);
     try {
-      const { relatorio: r } = await vincularImportados();
-      setAviso({ tipo: "ok", texto: `Vínculo concluído: ${r.vinculados} lançamento(s) ligados à amostra da Entrada, ${r.jaVinculados} já estavam, ${r.semEntrada} sem entrada correspondente e ${r.ambiguos} com número repetido em duas entradas (esses ficaram sem vínculo).` });
-      carregar();
+      const { relatorio: r } = await vincularImportados(simular);
+      const detalhe = [
+        r.ambiguos ? `${r.ambiguos} com número repetido em duas entradas, sem vínculo${r.amostrasAmbiguas?.length ? ` (${r.amostrasAmbiguas.slice(0, 8).join(", ")}${r.amostrasAmbiguas.length > 8 ? "…" : ""})` : ""}` : "",
+        r.semEntrada ? `${r.semEntrada} sem entrada correspondente${r.amostrasSemEntrada?.length ? ` (${r.amostrasSemEntrada.slice(0, 8).join(", ")}${r.amostrasSemEntrada.length > 8 ? "…" : ""})` : ""}` : "",
+        r.encerrados ? `${r.encerrados} em caderno encerrado, não tocados` : "",
+      ].filter(Boolean).join(" · ");
+      setAviso({ tipo: "ok", texto: `${simular ? "Simulação (nada foi gravado)" : "Vínculo concluído"}: ${r.vinculados} lançamento(s) ${simular ? "seriam ligados" : "ligados"} à amostra da Entrada, ${r.jaVinculados} já estavam.${detalhe ? ` ${detalhe}.` : ""}` });
+      if (!simular) carregar();
     } catch (e) { setAviso({ tipo: "erro", texto: e.message }); } finally { setVinculando(false); }
   };
 
@@ -216,8 +221,9 @@ export default function Microbiologia() {
           )}
           {d.sou.direcao && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-slate-300 p-3 text-xs text-slate-600">
-              <span className="flex-1">Vincula os lançamentos importados de 2026 às amostras das Entradas, pelo número da amostra. Pode rodar quantas vezes quiser: só preenche o que está vazio. Número que aparece em duas entradas não é vinculado.</span>
-              <button type="button" className="btn-outline inline-flex h-9 items-center gap-1.5" disabled={vinculando} onClick={vincular}><Link2 size={14} aria-hidden="true" />{vinculando ? "Vinculando…" : "Vincular importados"}</button>
+              <span className="flex-1">Vincula os lançamentos importados de 2026 às amostras das Entradas, pelo número da amostra. Pode rodar quantas vezes quiser: só preenche o que está vazio. Número que aparece em duas entradas não é vinculado. Caderno encerrado não é tocado. Use Simular para ver os números antes de gravar.</span>
+              <button type="button" className="btn-outline inline-flex h-9 items-center gap-1.5" disabled={vinculando} onClick={() => vincular(true)}>Simular</button>
+              <button type="button" className="btn-outline inline-flex h-9 items-center gap-1.5" disabled={vinculando} onClick={() => vincular(false)}><Link2 size={14} aria-hidden="true" />{vinculando ? "Vinculando…" : "Vincular importados"}</button>
             </div>
           )}
           <Segmented opcoes={MATRIZES.map((m) => ({ valor: m.id, rotulo: `${m.nome} · ${d.catalogo.filter((p) => p.matriz === m.id).length}` }))} valor={matriz} onChange={setMatriz} />

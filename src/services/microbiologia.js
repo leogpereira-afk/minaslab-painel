@@ -17,7 +17,7 @@ async function chamar(acao, corpo = {}) {
 
 export const lerPainel = (ano, mostrarLancadas = false) => chamar("painel", { ano, mostrarLancadas });
 // Vincula os lançamentos importados de 2026 às amostras das Entradas (só direção).
-export const vincularImportados = () => chamar("vincularImportados");
+export const vincularImportados = (simular = false) => chamar("vincularImportados", { simular });
 export const lerCaderno = (parametro, ano) => chamar("caderno", { parametro, ano });
 // Cadernos de verificação da duplicata (UFC, NMP, P/A, Endotoxina) do ano.
 export const lerVerificacoes = (ano) => chamar("verificacoes", { ano }).then((r) => r.linhas || []);
