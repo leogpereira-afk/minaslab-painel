@@ -38,8 +38,8 @@ export const abrirAno = (ano) => chamar("abrirAno", { ano });
 
 // CQA (Controle de Qualidade Analítica): registros e os lotes do estoque que eles usam.
 export const lerCqa = () => chamar("cqaListar");
-export async function salvarCqa(registro, id = "", motivo = "") {
-  const r = await chamar("cqaSalvar", { registro, id, motivo });
+export async function salvarCqa(registro, id = "", motivo = "", duplicadoDe = "") {
+  const r = await chamar("cqaSalvar", { registro, id, motivo, duplicadoDe });
   if (!r?.registro?.id) throw new Error("O servidor não confirmou o registro do CQA. Recarregue e confira.");
   return r.registro;
 }

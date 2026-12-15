@@ -3,6 +3,8 @@
 // e configurado, num período. Filtros por pessoa, ação, matriz e amostra, e a
 // planilha para auditoria. Vem da trilha mb_auditoria, que só recebe inserções.
 
+import { Paginacao } from "../qualidade/comum.jsx";
+import { usePagina } from "./paginas.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { CarregandoModulo, ErroModulo, Empty } from "../../ui.jsx";
@@ -38,6 +40,7 @@ export default function Rastreabilidade() {
     return (d?.itens || []).filter((e) => (!f.pessoa || e.por === f.pessoa) && (!f.acao || e.acao === f.acao) && (!f.matriz || e.matriz === f.matriz)
       && (!t || [e.os, e.amostra, e.caderno, e.motivo].join(" ").toLowerCase().includes(t)));
   }, [d, f]);
+  const pag = usePagina(lista);
   const set = (k) => (ev) => setF((x) => ({ ...x, [k]: ev.target.value }));
 
   const baixar = () => baixarPlanilha({
@@ -73,7 +76,7 @@ export default function Rastreabilidade() {
               <tr>{["Data e hora", "Pessoa", "Ação", "Caderno", "OS · amostra", "O que mudou / resultado", "Motivo / parecer"].map((h) => <th key={h} scope="col" className="px-3 py-2.5 font-semibold">{h}</th>)}</tr>
             </thead>
             <tbody>
-              {lista.map((e) => (
+              {pag.itens.map((e) => (
                 <tr key={e.id} className="border-t align-top">
                   <td className="whitespace-nowrap px-3 py-2.5 text-slate-600">{quando(e.em)}</td>
                   <th scope="row" className="px-3 py-2.5 text-left font-semibold">{e.porNome}</th>
@@ -86,6 +89,7 @@ export default function Rastreabilidade() {
               ))}
             </tbody>
           </table>
+          <Paginacao total={pag.total} pagina={pag.pagina} setPagina={pag.setPagina} porPagina={pag.porPagina} />
         </div>
       )}
       {d && <p className="text-xs text-slate-500">{lista.length} registro(s){lista.length !== d.itens.length ? ` de ${d.itens.length} no período` : ""}.</p>}

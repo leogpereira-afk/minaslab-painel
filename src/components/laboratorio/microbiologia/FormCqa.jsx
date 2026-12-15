@@ -80,7 +80,7 @@ function SeletorCqa({ registros, tipoCqa, meio, valor, onChange, rotulo, hoje })
   );
 }
 
-export default function FormCqa({ tipo, inicial, registros, estoque, hoje, aoFechar, aoGravado }) {
+export default function FormCqa({ tipo, revisao, inicial, duplicadoDe, registros, estoque, hoje, aoFechar, aoGravado }) {
   const t = tipoPorId(tipo);
   const secoes = FORMULARIOS[tipo];
   const padrao = useMemo(() => {
@@ -89,8 +89,16 @@ export default function FormCqa({ tipo, inicial, registros, estoque, hoje, aoFec
     if (secoes.some((s) => s.campos.some((c) => c.k === "preparadoEm"))) o.preparadoEm = hoje;
     return o;
   }, [secoes, tipo, hoje]);
-  const [f, setF] = useState(() => ({ ...padrao, ...(inicial || {}) }));
-  const [validadeManual, setValidadeManual] = useState(!!inicial);
+  const [f, setF] = useState(() => {
+    const x = { ...padrao, ...(inicial || {}) };
+    // Novo registro ou cópia: validade sugerida já na abertura (preparo + dias usuais).
+    if (!inicial?.id && !x.validade && x.preparadoEm) {
+      const dias = x.tipo === "MEIO" ? meioPorId(x.meio)?.dias : ["AGUA", "CULTURA", "ESTERILIZACAO", "DESPIRO"].includes(x.tipo) ? 30 : null;
+      if (dias) x.validade = somarDias(x.preparadoEm, dias);
+    }
+    return x;
+  });
+  const [validadeManual, setValidadeManual] = useState(!!inicial?.id);
   const [buscando, setBuscando] = useState(null); // chave do campo com o seletor do estoque aberto
   const [motivo, setMotivo] = useState("");
   const [gravando, setGravando] = useState(false);
@@ -128,7 +136,7 @@ export default function FormCqa({ tipo, inicial, registros, estoque, hoje, aoFec
   const gravar = async () => {
     setGravando(true); setErro("");
     try {
-      const salvo = await salvarCqa(f, inicial?.id || "", motivo);
+      const salvo = await salvarCqa(f, inicial?.id || "", motivo, duplicadoDe?.id || "");
       aoGravado(salvo);
     } catch (e) { setErro(e.message); } finally { setGravando(false); }
   };
@@ -267,8 +275,14 @@ export default function FormCqa({ tipo, inicial, registros, estoque, hoje, aoFec
   };
 
   return (
-    <Modal titulo={`${editando ? "Alterar" : "Novo registro"} · ${t.nome} (${t.formulario})`} aberto aoFechar={aoFechar} largura="max-w-4xl">
+    <Modal titulo={`${editando ? `Alterar ID ${inicial.numero ?? "—"}` : duplicadoDe ? `Duplicar ID ${duplicadoDe.numero ?? "—"}` : "Novo registro"} · ${t.nome} (${revisao || t.formulario})`} aberto aoFechar={aoFechar} largura="max-w-4xl">
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (!erros.length) gravar(); }}>
+        {duplicadoDe && (
+          <p className="rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs text-teal-900">
+            Cópia do ID {duplicadoDe.numero ?? "—"} ({duplicadoDe.loteInterno || "sem lote"}): vieram o meio, o volume, os reagentes e o equipamento.
+            Lote, datas, validade e resultados ficaram em branco para este novo preparo. Confira se os lotes dos reagentes ainda são os do frasco em uso.
+          </p>
+        )}
         {secoes.map((s) => (
           <fieldset key={s.titulo} className="rounded-xl border border-slate-200 p-3">
             <legend className="px-1 text-xs font-bold uppercase tracking-wide text-slate-500">{s.titulo}</legend>

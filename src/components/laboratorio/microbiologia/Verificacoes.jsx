@@ -4,6 +4,8 @@
 // próprio lançamento (nada é redigitado) e o RLog é comparado ao limite da versão
 // do parâmetro (≤ limite = aceito; alerta a partir de 80% do limite).
 
+import { Paginacao } from "../qualidade/comum.jsx";
+import { usePagina } from "./paginas.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { Segmented, CarregandoModulo, ErroModulo, Empty } from "../../ui.jsx";
@@ -27,6 +29,7 @@ export default function Verificacoes({ ano }) {
 
   const daMatriz = useMemo(() => (linhas || []).filter((l) => l.matriz === matriz), [linhas, matriz]);
   const lista = useMemo(() => daMatriz.filter((l) => l.tipo === tipo && (!parecer || l.parecer === parecer || (parecer === "ALERTA" && l.alerta))), [daMatriz, tipo, parecer]);
+  const pag = usePagina(lista);
   const doTipo = daMatriz.filter((l) => l.tipo === tipo);
   const conta = (p) => doTipo.filter((l) => l.parecer === p).length;
   const v = VERIFICACOES[tipo];
@@ -78,7 +81,7 @@ export default function Verificacoes({ ano }) {
               </tr>
             </thead>
             <tbody>
-              {lista.map((l) => (
+              {pag.itens.map((l) => (
                 <tr key={l.id} className="border-t">
                   <td className="whitespace-nowrap px-3 py-2.5">{dataHora(l.data)}</td>
                   <td className="px-3 py-2.5">{l.metodo}</td>
@@ -102,6 +105,7 @@ export default function Verificacoes({ ano }) {
               ))}
             </tbody>
           </table>
+            <Paginacao total={pag.total} pagina={pag.pagina} setPagina={pag.setPagina} porPagina={pag.porPagina} />
         </div>
       )}
     </section>

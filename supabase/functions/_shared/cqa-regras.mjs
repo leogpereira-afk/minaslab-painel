@@ -5,16 +5,22 @@
 // O formulário é descrito aqui uma vez (FORMULARIOS) e a tela o desenha; o servidor valida
 // com as mesmas funções. A validade dos lotes substitui a FM-LAB-077.
 
+// titulo, revisao e dataRevisao: como no cabeçalho das planilhas da pasta CQA (Lista Mestra prevalece quando cadastrada).
 export const TIPOS = [
-  { id: "MEIO", nome: "Preparo de meios e soluções", formulario: "CQA-LAB-008", curto: "Meios e soluções" },
-  { id: "AGUA", nome: "Água purificada", formulario: "CQA-LAB-001", curto: "Água purificada" },
-  { id: "CEPA", nome: "Cepas e padrões", formulario: "CQA-LAB-005", curto: "Cepas" },
-  { id: "CULTURA", nome: "Culturas de estoque e trabalho", formulario: "CQA-LAB-006", curto: "Culturas" },
-  { id: "MATERIAL", nome: "Liberação de materiais estéreis", formulario: "CQA-LAB-007", curto: "Materiais estéreis" },
-  { id: "ESTERILIZACAO", nome: "Esterilização de materiais", formulario: "CQA-LAB-009", curto: "Esterilização" },
-  { id: "DESPIRO", nome: "Despirogenização de vidrarias", formulario: "CQA-LAB-040", curto: "Despirogenização" },
-  { id: "KIT_LAL", nome: "Sensibilidade do kit de endotoxina", formulario: "CQA-LAB-068", curto: "Kit endotoxina" },
+  { id: "MEIO", nome: "Preparo de meios e soluções", formulario: "CQA-LAB-008", curto: "Meios e soluções", titulo: "Controle de qualidade de preparo de meios de cultura para análise", revisao: "01", dataRevisao: "2024-12-29" },
+  { id: "AGUA", nome: "Água purificada", formulario: "CQA-LAB-001", curto: "Água purificada", titulo: "Controle de água purificada e água de diluição", revisao: "01", dataRevisao: "2026-01-02" },
+  { id: "CEPA", nome: "Cepas e padrões", formulario: "CQA-LAB-005", curto: "Cepas", titulo: "Controle de qualidade do preparo de material de referência - cepa", revisao: "00", dataRevisao: "2023-11-01" },
+  { id: "CULTURA", nome: "Culturas de estoque e trabalho", formulario: "CQA-LAB-006", curto: "Culturas", titulo: "Controle de qualidade do preparo da cultura, estoque e trabalho", revisao: "00", dataRevisao: "2023-11-01" },
+  { id: "MATERIAL", nome: "Liberação de materiais estéreis", formulario: "CQA-LAB-007", curto: "Materiais estéreis", titulo: "Controle de qualidade de liberação de lotes de meio de cultura/material", revisao: "00", dataRevisao: "2023-11-01" },
+  { id: "ESTERILIZACAO", nome: "Esterilização de materiais", formulario: "CQA-LAB-009", curto: "Esterilização", titulo: "Esterilização de materiais", revisao: "00", dataRevisao: "2023-11-01" },
+  { id: "DESPIRO", nome: "Despirogenização de vidrarias", formulario: "CQA-LAB-040", curto: "Despirogenização", titulo: "Controle e liberação de lote - despirogenização de vidraria", revisao: "00", dataRevisao: "2023-11-01" },
+  { id: "KIT_LAL", nome: "Sensibilidade do kit de endotoxina", formulario: "CQA-LAB-068", curto: "Kit endotoxina", titulo: "Teste de sensibilidade do kit de endotoxina", revisao: "01", dataRevisao: "2024-12-29" },
 ];
+// Cabeçalho do formulário impresso (padrão para dadosDoFormulario da Lista Mestra).
+export const padraoFormulario = (tipo) => {
+  const t = tipoPorId(tipo);
+  return t ? { codigo: t.formulario, titulo: t.titulo.toUpperCase(), revisao: t.revisao, emissao: t.dataRevisao, extra: "Controle de Qualidade Analítica – CQA" } : null;
+};
 export const tipoPorId = (id) => TIPOS.find((t) => t.id === id) || null;
 
 // Meios e soluções preparados (pastas do CQA-LAB-008, Lauryl em dupla e simples, água de diluição
@@ -470,4 +476,42 @@ export function limparUso(u = {}) {
     .map((a) => ({ amostra: corta(a?.amostra, 40), caderno: corta(a?.caderno, 80), data: soData(a?.data) }))
     .filter((a) => a.amostra);
   return { id: u.id, amostras };
+}
+
+/* ---------------- ID do registro (1, 2, 3… por formulário e ano) ---------------- */
+export const anoDoCqa = (r) => Number(String(r?.preparadoEm || r?.trabalhoLeitura || r?.leituraEm || r?.incubacaoEm || r?.criadoEm || "").slice(0, 4)) || null;
+// Números para os registros que ainda não têm: em ordem de data e lote, depois do maior já usado
+// no mesmo formulário e ano. Mesmo resultado sempre, para a mesma lista.
+export function numerarFaltantes(registros) {
+  const maior = new Map();
+  for (const r of registros || []) {
+    if (r.numero == null) continue;
+    const k = `${r.tipo}|${anoDoCqa(r)}`;
+    maior.set(k, Math.max(maior.get(k) || 0, Number(r.numero) || 0));
+  }
+  const faltam = (registros || []).filter((r) => r.numero == null)
+    .sort((a, b) => String(a.preparadoEm || a.criadoEm || "").localeCompare(String(b.preparadoEm || b.criadoEm || "")) || String(a.loteInterno || "").localeCompare(String(b.loteInterno || ""), "pt-BR", { numeric: true }) || String(a.id).localeCompare(String(b.id)));
+  return faltam.map((r) => {
+    const k = `${r.tipo}|${anoDoCqa(r)}`;
+    const n = (maior.get(k) || 0) + 1;
+    maior.set(k, n);
+    return { id: r.id, numero: n, ano: anoDoCqa(r) };
+  });
+}
+
+/* ---------------- duplicar um registro ---------------- */
+// O que o duplicado leva: a "receita" (meio, volume, reagentes, equipamento, cepas, materiais…).
+// O que fica em branco: tudo o que é resultado ou data daquele lote, e o próprio lote.
+const NAO_COPIA = new Set([
+  "loteInterno", "validade", "preparadoEm", "cultivoEm", "leituraEm", "incubacaoEm", "inoculacaoEm", "distribuicaoEm",
+  "estoqueInoculacao", "estoqueLeitura", "trabalhoInoculacao", "trabalhoLeitura", "horaInicio", "horaFim",
+  "controleNegativo", "controlePositivo", "condicao", "integridade", "ph", "contagem", "resultado", "morfologia", "provas",
+  "tt1", "tdl1", "tt2", "tdl2", "grade", "volumeMedido", "obs", "loteFornecedor", "loteKit", "loteCepa", "estoque",
+]);
+export function duplicarCqa(reg, hoje) {
+  const novo = { tipo: reg.tipo };
+  for (const c of camposDo(reg.tipo)) if (!NAO_COPIA.has(c.k) && reg[c.k] !== undefined) novo[c.k] = structuredClone(reg[c.k]);
+  if (reg.cepaNome && novo.cepa) novo.cepaNome = reg.cepaNome;
+  if (camposDo(reg.tipo).some((c) => c.k === "preparadoEm")) novo.preparadoEm = hoje;
+  return novo;
 }
