@@ -262,15 +262,15 @@ export default function Cqa() {
             {porAmostra.ids.length ? (
               <div className="overflow-x-auto rounded-lg border bg-white">
                 <table className="w-full text-sm">
-                  <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr>{["ID", "Lote", "Registro", "Formulário", "Preparo", "Validade", "Condição"].map((h) => <th key={h} scope="col" className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
+                  <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr>{["ID", "Cadastro", "Lote", "Registro", "Preparo", "Validade", "Condição"].map((h) => <th key={h} scope="col" className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
                   <tbody>
                     {registros.filter((r) => porAmostra.ids.includes(r.id)).map((r) => (
                       <tr key={r.id} className="cursor-pointer border-t hover:bg-slate-50" onClick={() => setAberto(r)}>
                         <td className="px-3 py-2 font-mono text-xs font-semibold tabular-nums text-slate-600">{r.numero ?? "—"}</td>
-                        <th scope="row" className="px-3 py-2 text-left font-semibold"><button type="button" className="hover:underline" onClick={(e) => { e.stopPropagation(); setAberto(r); }}>{loteDe(r)}</button></th>
+                        <td className="px-3 py-2"><span className="block font-medium text-slate-800">{tipoPorId(r.tipo)?.curto}</span><span className="block text-[11px] text-slate-400">{tipoPorId(r.tipo)?.formulario}</span></td>
+                    <th scope="row" className="px-3 py-2 text-left font-semibold"><button type="button" className="hover:underline" onClick={(e) => { e.stopPropagation(); setAberto(r); }}>{loteDe(r)}</button></th>
                         <td className="px-3 py-2">{itemDe(r)}</td>
-                        <td className="px-3 py-2 text-xs text-slate-500">{tipoPorId(r.tipo)?.formulario}</td>
-                        <td className="px-3 py-2">{dataBr(dataDe(r))}</td>
+                    <td className="px-3 py-2">{dataBr(dataDe(r))}</td>
                         <td className="px-3 py-2">{dataBr(r.validade)}</td>
                         <td className={`px-3 py-2 font-semibold ${aprovado(r) ? "text-emerald-800" : "text-red-700"}`}>{ROTULO_COND[r.condicao] || "—"}</td>
                       </tr>
@@ -286,14 +286,14 @@ export default function Cqa() {
         comValidade.length ? (
           <div className="overflow-x-auto rounded-xl border bg-white">
             <table className="w-full min-w-[720px] text-sm">
-              <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr>{["ID", "Lote", "Registro", "Formulário", "Preparo", "Validade", "Situação"].map((h) => <th key={h} scope="col" className="px-3 py-2.5 font-semibold">{h}</th>)}</tr></thead>
+              <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr>{["ID", "Cadastro", "Lote", "Registro", "Preparo", "Validade", "Situação"].map((h) => <th key={h} scope="col" className="px-3 py-2.5 font-semibold">{h}</th>)}</tr></thead>
               <tbody>
                 {pagValidade.itens.map(({ r }) => (
                   <tr key={r.id} className="cursor-pointer border-t hover:bg-slate-50" onClick={() => setAberto(r)}>
                     <td className="px-3 py-2.5 font-mono text-xs font-semibold tabular-nums text-slate-600">{r.numero ?? "—"}</td>
+                    <td className="px-3 py-2.5"><span className="block font-medium text-slate-800">{tipoPorId(r.tipo)?.curto}</span><span className="block text-[11px] text-slate-400">{tipoPorId(r.tipo)?.formulario}</span></td>
                     <th scope="row" className="px-3 py-2.5 text-left font-semibold"><button type="button" className="hover:underline" onClick={(e) => { e.stopPropagation(); setAberto(r); }}>{loteDe(r)}</button></th>
                     <td className="px-3 py-2.5">{itemDe(r)}</td>
-                    <td className="px-3 py-2.5 text-xs text-slate-500">{tipoPorId(r.tipo)?.formulario}</td>
                     <td className="px-3 py-2.5">{dataBr(dataDe(r))}</td>
                     <td className="px-3 py-2.5">{dataBr(r.validade)}</td>
                     <td className="px-3 py-2.5"><ChipValidade validade={r.validade} hoje={hoje} /></td>
