@@ -182,7 +182,166 @@ export const formatar = (v) => (Math.round(v * 100) / 100).toLocaleString("pt-BR
 const lqTexto = (cfg) => `< ${formatar(cfg.lq ?? 1)}`;
 const erro = (texto) => ({ erro: texto });
 
+/* ------------------------------------------------------------ variantes de cálculo
+   Cada família tem as contas que o laboratório pode usar. A padrão é a do caderno de
+   análise de 2026 (decisão da direção em 15/12/2026): o sistema calcula igual ao caderno
+   validado, e a Qualidade troca pela aba Parâmetros, com aprovação e auditoria.
+   NUNCA cadastrar fórmula em texto livre: cada variante é código com teste. */
+
+// Trava da contagem total no CDA-MB-003: a partir daqui a planilha reporta "> 6500".
+const TRAVA_CONTAGEM = 6500;
+
+const med = (xs) => xs.reduce((s, c) => s + c, 0) / xs.length;
+// Diluições do lançamento, da mais concentrada para a mais diluída.
+const lerDiluicoes = (l) => (Array.isArray(l.diluicoes) ? l.diluicoes : [])
+  .map((d) => ({ fator: num(d.fator), placas: (d.placas || []).map(num) }))
+  .filter((d) => d.fator && d.placas.length)
+  .sort((a, b) => b.fator - a.fator);
+const arred = (v) => Math.round(v * 1e6) / 1e6;
+
+// CDA-MB-003 Rev. 01: (((DT1+DT2)/2) + (((DL1+DL2)/2)*10)) / 2.
+function contagemPlanilha(cfg, l) {
+  const ds = lerDiluicoes(l);
+  if (!ds.length || ds.some((d) => d.placas.some((c) => c === null || c < 0))) return erro("Informe as colônias de todas as placas.");
+  const [d1, d2] = ds;
+  const trava = cfg.travaContagem ?? TRAVA_CONTAGEM;
+  if (d1.placas[0] >= trava) return { texto: `> ${formatar(trava)}`, maiorQue: true };
+  const valor = arred((med(d1.placas) + (d2 ? med(d2.placas) * (d1.fator / d2.fator) : 0)) / 2);
+  if (valor === 0) return { texto: lqTexto(cfg), menorQueLq: true };
+  return { valor, texto: formatar(valor) };
+}
+
+// Bolores, acidófilas, E. coli em alimentos: soma ÷ ((n1 + 0,1·n2) × diluição), sem volume.
+function placasPonderadaPlanilha(cfg, l) {
+  const ds = lerDiluicoes(l);
+  if (!ds.length || ds.some((d) => d.placas.some((c) => c === null || c < 0))) return erro("Informe as colônias de todas as placas.");
+  const [d1, d2] = ds;
+  const soma = ds.flatMap((d) => d.placas).reduce((s, c) => s + c, 0);
+  if (soma === 0) return { texto: lqTexto(cfg), menorQueLq: true };
+  const divisor = (d1.placas.length + 0.1 * (d2 ? d2.placas.length : 0)) * d1.fator;
+  if (!divisor) return erro("Informe a diluição.");
+  const valor = arred(soma / divisor);
+  return { valor, texto: formatar(valor) };
+}
+
+// Membrana filtrante: (colônias + atípicas confirmadas) ÷ volume × fator.
+// `teto` liga o máximo de colônias do POP-LAB-056; a planilha de 2026 não tem teto.
+function membrana(cfg, l, { teto }) {
+  const c = num(l.colonias), v = cfg.volumeFixo ?? num(l.volume);
+  if (c === null || c < 0) return erro("Informe o nº de colônias.");
+  if (!v || v <= 0) return erro("Informe o volume (mL).");
+  let atip = 0;
+  if (num(l.atipicasPresuntivas)) {
+    const conf = num(l.atipicasConfirmadas), aConf = num(l.atipicasAConfirmar), pres = num(l.atipicasPresuntivas);
+    if (conf === null || !aConf || aConf <= 0 || conf > aConf) return erro("Atípicas: informe confirmadas e a confirmar (confirmadas ≤ a confirmar).");
+    atip = (conf / aConf) * pres;
+  }
+  if (c + atip === 0) return { texto: lqTexto(cfg), menorQueLq: true };
+  if (teto && cfg.maxColonias && c > cfg.maxColonias) {
+    const est = arred((cfg.maxColonias / v) * (cfg.fator ?? 100));
+    return { valor: est, texto: `> ${formatar(est)}`, maiorQue: true, estimado: true };
+  }
+  const valor = arred(((c + atip) / v) * (cfg.fator ?? 100));
+  return { valor, texto: formatar(valor) };
+}
+
+function diretaPlanilha(cfg, l) {
+  const c = num(l.colonias), d = num(l.diluicao) ?? 1;
+  if (c === null || c < 0) return erro("Informe a contagem.");
+  if (!d || d <= 0) return erro("Informe a diluição.");
+  if (c === 0) return { texto: lqTexto(cfg), menorQueLq: true };
+  const valor = arred(c / d);
+  return { valor, texto: formatar(valor) };
+}
+
+function nmpTabela(cfg, l) {
+  const s = Array.isArray(l.series) ? l.series.map(num) : [];
+  if (s.length !== 3 || s.some((x) => x === null || x < 0)) return erro("Informe os tubos positivos das 3 séries.");
+  const tubos = cfg.nmpTubos ?? 5;
+  if (s.some((x) => x > tubos)) return erro(`Cada série tem ${tubos} tubos: o nº de positivos vai de 0 a ${tubos}.`);
+  if (!cfg.tabelaNmp || !Object.keys(cfg.tabelaNmp).length) return erro("Tabela NMP ainda não cadastrada neste parâmetro (Cadastro › tabela NMP).");
+  const chave = s.join("-");
+  const t = cfg.tabelaNmp[chave];
+  if (t === undefined || t === null || t === "") return erro(`A combinação ${chave} não existe na tabela NMP cadastrada.`);
+  const dil = num(l.diluicao) ?? cfg.nmpVolumeBase ?? 10;
+  if (dil <= 0) return erro("Informe a diluição inicial.");
+  const fator = (cfg.nmpVolumeBase ?? 10) / dil;
+  const bruto = String(t).trim();
+  const texto = fator === 1 ? bruto : bruto.replace(/\d+(?:[.,]\d+)?/, (m) => formatar(num(m) * fator));
+  const valor = num(texto.replace(/^[<>]\s*/, ""));
+  return { valor: /^[<>]/.test(texto) ? undefined : valor ?? undefined, texto, menorQueLq: texto.startsWith("<"), maiorQue: texto.startsWith(">"), combinacao: chave };
+}
+
+const DIL2 = [{ fator: 1, placas: [2450, 2453] }, { fator: 0.1, placas: [249, 242] }];
+export const VARIANTES = {
+  UFC_PLACAS: [
+    { id: "planilha2026", nome: "Planilha 2026 · contagem total", padrao: true, origem: "CDA-MB-003 Rev. 01",
+      formula: "((DT1 + DT2) ÷ 2 + ((DL1 + DL2) ÷ 2) × 10) ÷ 2",
+      variaveis: ["DT1, DT2 = duplicata da diluição direta", "DL1, DL2 = duplicata da diluição seguinte", `Trava: DT1 ≥ ${TRAVA_CONTAGEM} → "> ${TRAVA_CONTAGEM}"`, "Resultado zero → < LQ"],
+      exemplo: { volume: 1, diluicoes: DIL2 }, calc: contagemPlanilha },
+    { id: "placasPonderada", nome: "Planilha 2026 · placas ponderadas", origem: "CDA-MBA-004 / CDA-MBA-011",
+      formula: "soma das placas ÷ ((n₁ + 0,1 × n₂) × diluição)",
+      variaveis: ["soma = todas as colônias contadas nas duas diluições", "n₁, n₂ = nº de placas de cada diluição", "diluição = fator da 1ª diluição"],
+      exemplo: { diluicoes: [{ fator: 0.1, placas: [194, 194] }, { fator: 0.01, placas: [0, 0] }] }, calc: placasPonderadaPlanilha },
+    { id: "iso7218", nome: "ISO 7218 · média ponderada com faixa contável", origem: "ISO 7218 / POP-LAB-056",
+      formula: "ΣC ÷ (V × (n₁ + 0,1 × n₂) × d)",
+      variaveis: ["ΣC = colônias das placas dentro da faixa contável", "V = volume inoculado (mL)", "d = fator da 1ª diluição contável", "Nenhuma placa na faixa mínima → resultado estimado"],
+      exemplo: { volume: 1, diluicoes: [{ fator: 1, placas: [150, 160] }, { fator: 0.1, placas: [16, 14] }] }, calc: (cfg, l) => placas(cfg, l) },
+    { id: "coagulase", nome: "Planilha 2026 · Staphylococcus coagulase +", origem: "CDA-MBA-007 Rev. 00",
+      formula: "confirmadas ÷ (volume × diluição), confirmadas = (típ. pos ÷ típ. testadas) × típ. placa + (atíp. pos ÷ atíp. testadas) × atíp. placa",
+      variaveis: ["típ./atíp. placa = colônias contadas na placa", "típ./atíp. testadas = colônias levadas à coagulase", "típ./atíp. pos = colônias com coagulase positiva"],
+      exemplo: { tipicasPlaca: 20, tipicasTestadas: 5, tipicasPositivas: 4, volume: 1, diluicao: 1 }, calc: (cfg, l) => coagulase(cfg, l) },
+  ],
+  UFC_FILTRACAO: [
+    { id: "planilha2026", nome: "Planilha 2026 · membrana filtrante", padrao: true, origem: "CDA-MB-007 / CDA-MB-015",
+      formula: "(colônias ÷ volume filtrado) × fator",
+      variaveis: ["colônias = contagem na membrana, mais as atípicas confirmadas", "volume filtrado em mL", "fator = 100 para UFC/100 mL; 1 quando o resultado é por mL ou por placa", "Sem teto de colônias: a planilha de 2026 não trava a contagem"],
+      exemplo: { colonias: 12, volume: 100 }, calc: (cfg, l) => membrana(cfg, l, { teto: false }) },
+    { id: "pop056", nome: "POP-LAB-056 · membrana com máximo de colônias", origem: "POP-LAB-052/055/056/059/060",
+      formula: "(colônias ÷ volume filtrado) × fator, limitado ao máximo de colônias",
+      variaveis: ["Acima do máximo cadastrado o resultado sai como \"> valor\" e estimado"],
+      exemplo: { colonias: 250, volume: 100 }, calc: (cfg, l) => membrana(cfg, l, { teto: true }) },
+  ],
+  UFC_DIRETA: [
+    { id: "planilha2026", nome: "Planilha 2026 · contagem direta", padrao: true, origem: "CDA-MBA-001 / CDA-MBA-002",
+      formula: "colônias ÷ diluição",
+      variaveis: ["colônias = contagem da placa", "diluição = fator da diluição semeada"],
+      exemplo: { colonias: 48, diluicao: 0.1 }, calc: diretaPlanilha },
+  ],
+  NMP: [
+    { id: "tabelaCadastrada", nome: "Tabela NMP do POP cadastrada", padrao: true, origem: "POP-LAB-061 / POP-LAB-053 Rev. 02",
+      formula: "valor da tabela para a combinação de tubos positivos, escalado pela diluição inicial",
+      variaveis: ["3 séries de tubos positivos", "A planilha de 2026 não calcula: o valor era digitado à mão, e a mesma combinação aparece com valores diferentes"],
+      exemplo: { series: [5, 5, 2], diluicao: 10 }, calc: nmpTabela },
+  ],
+};
+
+// Variante padrão de cada parâmetro: a conta que o caderno dele usava em 2026.
+const PADRAO_DO_PARAMETRO = {
+  "agua-staphylococcus": "coagulase", "alim-staphylococcus": "coagulase",
+  "alim-bolores": "placasPonderada", "alim-acidofilas": "placasPonderada", "alim-ecoli-ufc": "placasPonderada",
+};
+export const variantesDa = (p) => VARIANTES[p?.familia] || [];
+export function variantePadrao(p) {
+  const lista = variantesDa(p);
+  const id = PADRAO_DO_PARAMETRO[p?.id];
+  return lista.find((v) => v.id === id) || lista.find((v) => v.padrao) || lista[0] || null;
+}
+export function varianteDe(p, cfg = {}) {
+  const lista = variantesDa(p);
+  return lista.find((v) => v.id === cfg?.varianteCalculo) || variantePadrao(p);
+}
+
 export function calcular(p, cfg, l = {}) {
+  const variantes = variantesDa(p);
+  if (variantes.length) {
+    const escolhida = cfg?.varianteCalculo;
+    if (escolhida && !variantes.some((v) => v.id === escolhida)) {
+      return erro(`A fórmula do cálculo "${escolhida}" não existe neste parâmetro. A Qualidade precisa cadastrar de novo.`);
+    }
+    const v = varianteDe(p, cfg);
+    return v ? v.calc(cfg, l) : erro("Nenhuma fórmula de cálculo cadastrada neste parâmetro.");
+  }
   switch (p.familia) {
     case "PA": {
       if (l.resultado !== "P" && l.resultado !== "A") return erro("Marque P ou A.");
@@ -193,53 +352,6 @@ export function calcular(p, cfg, l = {}) {
       if (k.some((x) => !["C", "NC"].includes(l[x]))) return erro("Marque C ou NC nos quatro ensaios do meio.");
       const ok = k.every((x) => l[x] === "C");
       return { texto: ok ? "Conforme" : "Não conforme", qualitativo: ok ? "C" : "NC" };
-    }
-    case "UFC_FILTRACAO": {
-      const c = num(l.colonias), v = cfg.volumeFixo ?? num(l.volume);
-      if (c === null || c < 0) return erro("Informe o nº de colônias.");
-      if (!v || v <= 0) return erro("Informe o volume (mL).");
-      // Coliformes UFC (Água): típicas + atípicas confirmadas = confirmadas ÷ a confirmar × presuntivas.
-      let atip = 0;
-      if (p.confirmacao === "atipicas" && num(l.atipicasPresuntivas)) {
-        const conf = num(l.atipicasConfirmadas), aConf = num(l.atipicasAConfirmar), pres = num(l.atipicasPresuntivas);
-        if (conf === null || !aConf || aConf <= 0 || conf > aConf) return erro("Atípicas: informe confirmadas e a confirmar (confirmadas ≤ a confirmar).");
-        atip = (conf / aConf) * pres;
-      }
-      if (c + atip === 0) return { texto: lqTexto(cfg), menorQueLq: true };
-      // Placa incontável ou acima do máximo: estimado jogando o máximo na conta (POP-056).
-      if (cfg.maxColonias && c > cfg.maxColonias) {
-        const est = Math.round((cfg.maxColonias / v) * (cfg.fator ?? 100) * 1e6) / 1e6;
-        return { valor: est, texto: `> ${formatar(est)}`, maiorQue: true, estimado: true };
-      }
-      const valor = Math.round(((c + atip) / v) * (cfg.fator ?? 100) * 1e6) / 1e6;
-      return { valor, texto: formatar(valor) };
-    }
-    case "UFC_DIRETA": {
-      const c = num(l.colonias), d = num(l.diluicao) ?? 1;
-      if (c === null || c < 0) return erro("Informe a contagem.");
-      if (!d || d <= 0) return erro("Informe a diluição.");
-      if (c === 0) return { texto: lqTexto(cfg), menorQueLq: true };
-      const valor = Math.round((c / d) * 1e6) / 1e6;
-      return { valor, texto: formatar(valor) };
-    }
-    case "UFC_PLACAS": return p.confirmacao === "coagulase" ? coagulase(cfg, l) : placas(cfg, l);
-    case "NMP": {
-      const s = Array.isArray(l.series) ? l.series.map(num) : [];
-      if (s.length !== 3 || s.some((x) => x === null || x < 0)) return erro("Informe os tubos positivos das 3 séries.");
-      const tubos = cfg.nmpTubos ?? 5;
-      if (s.some((x) => x > tubos)) return erro(`Cada série tem ${tubos} tubos: o nº de positivos vai de 0 a ${tubos}.`);
-      if (!cfg.tabelaNmp || !Object.keys(cfg.tabelaNmp).length) return erro("Tabela NMP ainda não cadastrada neste parâmetro (Cadastro › tabela NMP).");
-      const chave = s.join("-");
-      const t = cfg.tabelaNmp[chave];
-      if (t === undefined || t === null || t === "") return erro(`A combinação ${chave} não existe na tabela NMP cadastrada.`);
-      // A tabela é para a 1ª série com nmpVolumeBase mL (10 mL nas planilhas); outra diluição inicial escala o valor.
-      const dil = num(l.diluicao) ?? cfg.nmpVolumeBase ?? 10;
-      if (dil <= 0) return erro("Informe a diluição inicial.");
-      const fator = (cfg.nmpVolumeBase ?? 10) / dil;
-      const bruto = String(t).trim();
-      const texto = fator === 1 ? bruto : bruto.replace(/\d+(?:[.,]\d+)?/, (m) => formatar(num(m) * fator));
-      const valor = num(texto.replace(/^[<>]\s*/, ""));
-      return { valor: /^[<>]/.test(texto) ? undefined : valor ?? undefined, texto, menorQueLq: texto.startsWith("<"), maiorQue: texto.startsWith(">"), combinacao: chave };
     }
     case "ENDOTOXINA": {
       const ds = Array.isArray(l.diluicoes) ? l.diluicoes : [];

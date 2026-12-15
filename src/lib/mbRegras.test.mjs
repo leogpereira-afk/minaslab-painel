@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   CATALOGO, versaoInicial, calcular, avaliarDuplicata, duplicataDoLancamento, conferir, podeLancar,
   cadernosDoParametroDaFicha, filaAmostras, resumoCadernos, titulo, MATRIZES, tipoVerificacao, linhaVerificacao, VERIFICACOES,
+  variantesDa, variantePadrao,
 } from "../../supabase/functions/_shared/mb-regras.mjs";
 
 const par = (id) => CATALOGO.find((p) => p.id === id);
@@ -15,8 +16,8 @@ test("catálogo: 50 cadernos (Água 18, Alimentos 20, Ar 3, Meios 9), ids único
   assert.equal(MATRIZES.length, 4);
 });
 
-test("CTB (OS 00000382/2026, Ar): DT 5 e 3, DL 0 e 0 → 4 UFC estimado (a planilha dava 2)", () => {
-  const r = calcular(par("ar-ctb"), cfg("ar-ctb"), { volume: 1, diluicoes: [{ fator: 1, placas: [5, 3] }, { fator: 0.1, placas: [0, 0] }] });
+test("CTB pela ISO 7218 (OS 00000382/2026, Ar): DT 5 e 3, DL 0 e 0 → 4 UFC estimado (a planilha dava 2)", () => {
+  const r = calcular(par("ar-ctb"), cfg("ar-ctb", { varianteCalculo: "iso7218" }), { volume: 1, diluicoes: [{ fator: 1, placas: [5, 3] }, { fator: 0.1, placas: [0, 0] }] });
   assert.equal(r.valor, 4);
   assert.equal(r.estimado, true);
   assert.equal(r.texto, "4 (estimado)");
@@ -24,18 +25,18 @@ test("CTB (OS 00000382/2026, Ar): DT 5 e 3, DL 0 e 0 → 4 UFC estimado (a plani
 
 test("CTB na faixa contável: média ponderada ISO 7218 com as placas das duas diluições", () => {
   // 1ª diluição acima do máximo (2450, 2453): só as placas de 10⁻¹ (249, 242) entram → 491 / (1 × 2 × 0,1) = 2455
-  const r = calcular(par("agua-ctb"), cfg("agua-ctb"), { volume: 1, diluicoes: [{ fator: 1, placas: [2450, 2453] }, { fator: 0.1, placas: [249, 242] }] });
+  const r = calcular(par("agua-ctb"), cfg("agua-ctb", { varianteCalculo: "iso7218" }), { volume: 1, diluicoes: [{ fator: 1, placas: [2450, 2453] }, { fator: 0.1, placas: [249, 242] }] });
   assert.equal(r.valor, 2455);
   assert.equal(r.estimado, false);
   // as duas na faixa: ΣC / (V × (n1 + 0,1·n2) × d) = (150+160+16+14) / (1 × 2,2 × 1) ≈ 154,5
-  const r2 = calcular(par("agua-ctb"), cfg("agua-ctb"), { volume: 1, diluicoes: [{ fator: 1, placas: [150, 160] }, { fator: 0.1, placas: [16, 14] }] });
+  const r2 = calcular(par("agua-ctb"), cfg("agua-ctb", { varianteCalculo: "iso7218" }), { volume: 1, diluicoes: [{ fator: 1, placas: [150, 160] }, { fator: 0.1, placas: [16, 14] }] });
   assert.equal(Math.round(r2.valor * 10) / 10, 154.5);
 });
 
-test("CTB acima da última diluição → '> limite'; tudo zero → '< LQ'", () => {
-  const r = calcular(par("agua-ctb"), cfg("agua-ctb"), { volume: 1, diluicoes: [{ fator: 1, placas: [6500, 7000] }, { fator: 0.1, placas: [900, 950] }] });
+test("CTB pela ISO 7218 acima da última diluição → '> limite'; tudo zero → '< LQ'", () => {
+  const r = calcular(par("agua-ctb"), cfg("agua-ctb", { varianteCalculo: "iso7218" }), { volume: 1, diluicoes: [{ fator: 1, placas: [6500, 7000] }, { fator: 0.1, placas: [900, 950] }] });
   assert.equal(r.texto, "> 3000");
-  const z = calcular(par("agua-ctb"), cfg("agua-ctb"), { volume: 1, diluicoes: [{ fator: 1, placas: [0, 0] }, { fator: 0.1, placas: [0, 0] }] });
+  const z = calcular(par("agua-ctb"), cfg("agua-ctb", { varianteCalculo: "iso7218" }), { volume: 1, diluicoes: [{ fator: 1, placas: [0, 0] }, { fator: 0.1, placas: [0, 0] }] });
   assert.equal(z.texto, "< 1");
   assert.equal(z.menorQueLq, true);
 });
@@ -352,7 +353,7 @@ test("POP-058: Contagem Total de Bactérias conta entre 30 e 300 colônias", () 
 });
 
 test("POP-056/052: membrana filtrante conta até 200; acima disso é estimado com 200", () => {
-  const p = par("agua-colif-totais-ufc"), c = vi2(p).config;
+  const p = par("agua-colif-totais-ufc"), c = { ...vi2(p).config, varianteCalculo: "pop056" };
   const r = calcular(p, c, { colonias: 250, volume: 100 });
   assert.equal(r.texto, "> 200");
   assert.equal(r.estimado, true);
@@ -496,4 +497,82 @@ test("cadastro: documento em branco e regra das atípicas entram em 'a definir'"
   assert.ok(!com.aDefinir.includes("documento") && !com.aDefinir.includes("regraAtipicas"));
   assert.match(conferirVersao(p, { regraAtipicas: "OUTRA" }).erros[0], /opções/);
   assert.ok(!camposDaVersao(par("agua-ctb")).map((c) => c.k).includes("regraAtipicas"));
+});
+
+/* ---------------- variantes de cálculo (fórmulas dos cadernos de 2026) ---------------- */
+
+test("CTB planilha 2026: média da direta + média da diluída ×10, dividido por 2", () => {
+  // linha real do CA-MB ÁGUA 2026, OS 00000190/2026: DT 2450/2453, DL 249/242 → 2453,25
+  const r = calcular(par("agua-ctb"), cfg("agua-ctb", { varianteCalculo: "planilha2026" }),
+    { volume: 1, diluicoes: [{ fator: 1, placas: [2450, 2453] }, { fator: 0.1, placas: [249, 242] }] });
+  assert.equal(r.valor, 2453.25);
+});
+
+test("CTB planilha 2026: segunda diluição zerada divide o resultado por dois", () => {
+  const r = calcular(par("agua-ctb"), cfg("agua-ctb", { varianteCalculo: "planilha2026" }),
+    { volume: 1, diluicoes: [{ fator: 1, placas: [100, 100] }, { fator: 0.1, placas: [0, 0] }] });
+  assert.equal(r.valor, 50);
+});
+
+test("CTB planilha 2026: DT1 a partir de 6500 sai como > 6500", () => {
+  const r = calcular(par("agua-ctb"), cfg("agua-ctb", { varianteCalculo: "planilha2026" }),
+    { volume: 1, diluicoes: [{ fator: 1, placas: [6500, 6400] }, { fator: 0.1, placas: [600, 610] }] });
+  assert.equal(r.texto, "> 6500");
+  assert.equal(r.maiorQue, true);
+});
+
+test("CTB planilha 2026: tudo zero sai como < LQ", () => {
+  const r = calcular(par("agua-ctb"), cfg("agua-ctb", { varianteCalculo: "planilha2026" }),
+    { volume: 1, diluicoes: [{ fator: 1, placas: [0, 0] }, { fator: 0.1, placas: [0, 0] }] });
+  assert.equal(r.menorQueLq, true);
+});
+
+test("membrana planilha 2026: colônias ÷ volume × 100, sem teto de colônias", () => {
+  const r = calcular(par("agua-ecoli-ufc"), cfg("agua-ecoli-ufc", { varianteCalculo: "planilha2026" }), { colonias: 250, volume: 100 });
+  assert.equal(r.valor, 250);
+  assert.ok(!r.estimado);
+});
+
+test("membrana pop056: acima do máximo sai estimado", () => {
+  const r = calcular(par("agua-ecoli-ufc"), cfg("agua-ecoli-ufc", { varianteCalculo: "pop056", maxColonias: 200 }), { colonias: 250, volume: 100 });
+  assert.equal(r.estimado, true);
+  assert.equal(r.maiorQue, true);
+});
+
+test("esporos planilha 2026: fator 1, abaixo de 1 sai como < LQ", () => {
+  const p = par("agua-esporos");
+  // linha real: 62 colônias em 0,1 mL → 620 UFC/mL
+  assert.equal(calcular(p, cfg(p.id, { varianteCalculo: "planilha2026" }), { colonias: 62, volume: 0.1 }).valor, 620);
+  assert.equal(calcular(p, cfg(p.id, { varianteCalculo: "planilha2026" }), { colonias: 0, volume: 1 }).menorQueLq, true);
+});
+
+test("volume em formato brasileiro dá o mesmo resultado que em ponto", () => {
+  const p = par("agua-esporos"), c = cfg(p.id, { varianteCalculo: "planilha2026" });
+  assert.equal(calcular(p, c, { colonias: 62, volume: "0,1" }).valor, calcular(p, c, { colonias: 62, volume: 0.1 }).valor);
+});
+
+test("bolores placasPonderada: soma ÷ ((n1 + 0,1·n2) × diluição), sem volume", () => {
+  const r = calcular(par("alim-bolores"), cfg("alim-bolores", { varianteCalculo: "placasPonderada" }),
+    { diluicoes: [{ fator: 0.1, placas: [194, 194] }, { fator: 0.01, placas: [0, 0] }] });
+  assert.equal(Math.round(r.valor), 1764);
+});
+
+test("variante gravada que não existe recusa o lançamento", () => {
+  const r = calcular(par("agua-ctb"), cfg("agua-ctb", { varianteCalculo: "inventada" }),
+    { volume: 1, diluicoes: [{ fator: 1, placas: [10, 10] }, { fator: 0.1, placas: [0, 0] }] });
+  assert.match(r.erro, /fórmula/i);
+});
+
+test("sem variante gravada usa a padrão da família, que é a da planilha", () => {
+  const p = par("agua-ctb");
+  assert.equal(variantePadrao(p).id, "planilha2026");
+  const r = calcular(p, { ...cfg(p.id), varianteCalculo: undefined },
+    { volume: 1, diluicoes: [{ fator: 1, placas: [100, 100] }, { fator: 0.1, placas: [0, 0] }] });
+  assert.equal(r.valor, 50);
+});
+
+test("variantesDa: famílias sem conta não têm variante", () => {
+  assert.deepEqual(variantesDa(par("agua-colif-totais-pa")), []);
+  assert.deepEqual(variantesDa(par("meios-tsa")), []);
+  assert.ok(variantesDa(par("agua-ctb")).some((v) => v.id === "iso7218"));
 });
