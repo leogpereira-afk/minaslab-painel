@@ -626,3 +626,12 @@ test("parâmetro sem variante não ganha o campo de fórmula", () => {
   assert.ok(!camposDaVersao(par("agua-colif-totais-pa")).some((c) => c.k === "varianteCalculo"));
   assert.ok(camposDaVersao(par("agua-ctb")).some((c) => c.k === "varianteCalculo"));
 });
+
+test("lançamento antigo sem variante usada não quebra a leitura", () => {
+  const antigo = { id: "mbl-imp-000000000001", resultado: { texto: "120" } };
+  assert.equal(antigo.varianteUsada ?? "", "");
+  assert.equal(antigo.memoria ?? "", "");
+  const p = par("agua-ctb");
+  const l = { lidoEm: "2026-03-01T10:00", resultado: { valor: 120 }, verificacao: { d1: 120, d2: 118, rlog: 0.007, parecer: "ACEITO" } };
+  assert.ok(linhaVerificacao(l, p));
+});

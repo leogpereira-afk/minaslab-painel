@@ -47,7 +47,7 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
   const baixar = () => {
     const hoje = new Date().toLocaleDateString("pt-BR");
     const col = [["id", "ID"], ["os", "OS"], ["amostra", "Amostra"], ["incubacao", "Incubação"], ["leitura", "Leitura"], ["leituras", "Leituras"], ["resultado", "Resultado"],
-      ["unidade", "Unidade"], ["provas", "Confirmação"], ["branco", "Branco"], ["cp", "Controle +"], ["cn", "Controle −"], ["cepas", "Cepas"], ["lote", "Lote do meio"],
+      ["unidade", "Unidade"], ["calculo", "Cálculo"], ["provas", "Confirmação"], ["branco", "Branco"], ["cp", "Controle +"], ["cn", "Controle −"], ["cepas", "Cepas"], ["lote", "Lote do meio"],
       ["vidrarias", "Vidrarias"], ["equip", "Equipamentos"], ["duplicata", "Duplicata"], ["obs", "Observação"], ["just", "Justificativa"], ["analista", "Analista"],
       ["status", "Status"], ["aprovacao", "Aprovação"]];
     baixarPlanilha({
@@ -57,7 +57,7 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
       linhas: [...lista].sort((a, b) => (Number(a.numero) || 0) - (Number(b.numero) || 0)).map((l) => ({
         id: l.numero != null ? String(l.numero) : "", os: l.os, amostra: l.amostra, incubacao: l.incubadoEm ? dataHora(l.incubadoEm) : "", leitura: dataHora(l.lidoEm),
         leituras: p.resultados ? p.resultados.map((x, i) => `${x.rotulo}: ${textoLeituras(i === 0 ? l.leituras : l.leiturasExtras?.[x.id])}`).join(" · ") : textoLeituras(l.leituras),
-        resultado: l.resultado?.texto || "", unidade: cfg.unidade || "", provas: l.provas && Object.keys(l.provas).length ? textoProvas(l.provas, p) : "",
+        resultado: l.resultado?.texto || "", unidade: cfg.unidade || "", calculo: l.memoria ?? "", provas: l.provas && Object.keys(l.provas).length ? textoProvas(l.provas, p) : "",
         branco: l.branco === "A" ? "A" : l.branco === "P" ? "P" : "", cp: l.controlePositivo || "", cn: l.controleNegativo || "", cepas: l.cepas || "", lote: l.lotes || "",
         vidrarias: l.vidrarias || "", equip: (l.equipamentos || []).join(", "), duplicata: l.verificacao?.parecer || "", obs: l.observacao || "", just: l.justificativa || "",
         analista: l.analistaNome || l.analista || "", status: STATUS[l.status]?.rotulo || l.status,

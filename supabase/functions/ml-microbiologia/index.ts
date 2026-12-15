@@ -18,7 +18,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
-  CATALOGO, parametroPorId, versaoInicial, calcularTudo, conferir, limparLancamentoImportado, limparVerificacaoImportada, conferirVersao, podeLancar, duplicataDoLancamento,
+  CATALOGO, parametroPorId, versaoInicial, calcularTudo, memoriaCalculo, varianteDe, conferir, limparLancamentoImportado, limparVerificacaoImportada, conferirVersao, podeLancar, duplicataDoLancamento,
   filaAmostras, resumoCadernos, titulo, MIN_JUSTIFICATIVA, linhaVerificacao,
 } from "../_shared/mb-regras.mjs";
 import { amostrasDaEntrada } from "../_shared/amostras.mjs";
@@ -178,7 +178,7 @@ function entradaDoLancamento(b: R): R {
     observacao: curto(b.observacao, 1000), justificativa: curto(b.justificativa, 1000),
   };
 }
-const CAMPOS_REVISAO = ["os", "amostra", "incubadoEm", "lidoEm", "leituras", "leiturasExtras", "provas", "duplicata", "leiturasDuplicata", "vidrarias", "branco", "controlePositivo", "controleNegativo", "cepas", "lotes", "equipamentos", "observacao", "justificativa", "resultado"];
+const CAMPOS_REVISAO = ["os", "amostra", "incubadoEm", "lidoEm", "leituras", "leiturasExtras", "provas", "duplicata", "leiturasDuplicata", "vidrarias", "branco", "controlePositivo", "controleNegativo", "cepas", "lotes", "equipamentos", "observacao", "justificativa", "resultado", "memoria", "varianteUsada"];
 const igual = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 Deno.serve(async (req) => {
@@ -303,13 +303,15 @@ Deno.serve(async (req) => {
         return json({ erro: erros.length ? erros.join(" ") : "Há alerta na conferência: escreva a justificativa.", conferencia: itens }, 400);
       }
       const resultado = calcularTudo(p, cfg, l);
+      const memoria = memoriaCalculo(p, cfg, (l as R).leituras as R ?? {});
+      const varianteUsada = varianteDe(p, cfg)?.nome ?? "";
       const verificacao = duplicataDoLancamento(p, cfg, l);
       const temAlerta = itens.some((i: R) => i.nivel === "alerta");
       if (acao === "lancar") {
         const id = `mbl-${Date.now().toString(36)}${rnd()}`;
         const numero = await proximoNumero(p.id, ano, doCaderno);
         const reg: R = {
-          id, numero, parametro: p.id, matriz: p.matriz, ano, versao: (versao as R).numero, ...l, resultado, verificacao, conferencia: itens, temAlerta,
+          id, numero, parametro: p.id, matriz: p.matriz, ano, versao: (versao as R).numero, ...l, resultado, memoria, varianteUsada, verificacao, conferencia: itens, temAlerta,
           status: "AGUARDANDO_APROVACAO", analista: usuario, analistaNome: conta?.nome ?? usuario, lancadoEm: agora, revisao: 0, revisoes: [],
         };
         await gravar("mb_lancamentos", reg);
@@ -317,11 +319,12 @@ Deno.serve(async (req) => {
         return json({ ok: true, lancamento: reg });
       }
       // correção: guarda o valor anterior de cada campo que mudou, volta para aprovação
-      const mudou = CAMPOS_REVISAO.filter((c) => !igual(antes![c], c === "resultado" ? resultado : (l as R)[c]));
+      const novos: R = { resultado, memoria, varianteUsada };
+      const mudou = CAMPOS_REVISAO.filter((c) => !igual(antes![c], c in novos ? novos[c] : (l as R)[c]));
       if (!mudou.length) return json({ erro: "Nada mudou neste lançamento." }, 400);
       const snapshot = Object.fromEntries(mudou.map((c) => [c, antes![c] ?? null]));
       const reg: R = {
-        ...antes!, ...l, resultado, verificacao, conferencia: itens, temAlerta, status: "AGUARDANDO_APROVACAO",
+        ...antes!, ...l, resultado, memoria, varianteUsada, verificacao, conferencia: itens, temAlerta, status: "AGUARDANDO_APROVACAO",
         aprovadoPor: null, aprovadoEm: null, parecerAprovacao: null,
         revisao: Number(antes!.revisao || 0) + 1,
         revisoes: [...((antes!.revisoes as unknown[]) || []), { em: agora, por: usuario, motivo: txt(body.motivo), antes: snapshot }],
