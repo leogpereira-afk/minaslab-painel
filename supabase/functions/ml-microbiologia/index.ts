@@ -19,7 +19,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
   CATALOGO, parametroPorId, versaoInicial, calcularTudo, memoriaCalculoTudo, igualOpcional, varianteDe, conferir, limparLancamentoImportado, limparVerificacaoImportada, conferirVersao, podeLancar, duplicataDoLancamento,
-  filaAmostras, resumoCadernos, titulo, MIN_JUSTIFICATIVA, linhaVerificacao,
+  filaAmostras, resumoCadernos, titulo, MIN_JUSTIFICATIVA, linhaVerificacao, indiceAmostras, vinculoDoLancamento,
 } from "../_shared/mb-regras.mjs";
 import { amostrasDaEntrada } from "../_shared/amostras.mjs";
 import { tipoPorId, limparCqa, conferirCqa, prefixoDo, proximoLote, normLote, resumoCqa, GRUPOS_ESTOQUE, chaveAmostra, lancamentoUsa, limparImportado, limparUso, numerarFaltantes, anoDoCqa } from "../_shared/cqa-regras.mjs";
@@ -217,8 +217,11 @@ Deno.serve(async (req) => {
       ]);
       const resumo = resumoCadernos(CATALOGO, lancs);
       const verificacoes = lancs.filter((l) => l.verificacao).map((l) => ({ parametro: l.parametro, parecer: (l.verificacao as R).parecer, alerta: (l.verificacao as R).alerta }));
-      const fila = ano === anoAtual() ? filaAmostras(entradas, lancs.map((l) => ({ amostra: l.amostra, parametroFicha: l.parametroFicha })), { amostrasDe: amostrasDaEntrada }) : [];
-      return json({ ok: true, ano, anoAtual: anoAtual(), sou, catalogo: CATALOGO, resumo, verificacoes, fila, cadernos, somenteLeitura: ano < anoAtual() });
+      const mostrarLancadas = body.mostrarLancadas === true;
+      const fila = ano === anoAtual()
+        ? filaAmostras(entradas, lancs.map((l) => ({ amostra: l.amostra, parametroFicha: l.parametroFicha, parametro: l.parametro })), { amostrasDe: amostrasDaEntrada, mostrarLancadas })
+        : [];
+      return json({ ok: true, ano, anoAtual: anoAtual(), sou, catalogo: CATALOGO, resumo, verificacoes, fila, cadernos, mostrarLancadas, somenteLeitura: ano < anoAtual() });
     }
 
     if (acao === "caderno") {
@@ -578,25 +581,75 @@ Deno.serve(async (req) => {
     // Importação dos cadernos de 2026 (planilhas CA-MB). Só a direção.
     // O resultado gravado é o da planilha; a diferença com o cálculo do sistema vem em pendencias.
     // A OS sai das Entradas de amostras pelo número da amostra.
+    // Vincula os lançamentos importados de 2026 às amostras das Entradas. Idempotente:
+    // só toca lançamento sem entradaId e só preenche campo vazio.
+    if (acao === "vincularImportados") {
+      if (!direcao) return json({ erro: "Só a direção vincula os lançamentos importados.", semPermissao: true }, 403);
+      const simular = body.simular === true;
+      const [entradas, lancs, cadernos] = await Promise.all([
+        lerColecao("lab_entradas"), lerColecao("mb_lancamentos"), lerColecao("mb_cadernos"),
+      ]);
+      // Caderno encerrado é somente leitura em todo o resto do módulo; aqui também.
+      const encerrados = new Set(cadernos.filter((c) => txt(c.status) === "ENCERRADO").map((c) => `${txt(c.parametro)}-${txt(c.ano)}`));
+      const indice = indiceAmostras(entradas, { amostrasDe: amostrasDaEntrada });
+      const relatorio: R = { total: lancs.length, vinculados: 0, jaVinculados: 0, ambiguos: 0, semEntrada: 0, encerrados: 0,
+        amostrasAmbiguas: [] as string[], amostrasSemEntrada: [] as string[] };
+      const aGravar: R[] = [];
+      const guarde = (lista: string[], v: string) => { if (v && lista.length < 100 && !lista.includes(v)) lista.push(v); };
+      for (const l of lancs) {
+        if (encerrados.has(`${txt(l.parametro)}-${txt(l.ano)}`)) { relatorio.encerrados = (relatorio.encerrados as number) + 1; continue; }
+        const v = vinculoDoLancamento(l, indice) as R;
+        if (v.acao === "vincular") { relatorio.vinculados = (relatorio.vinculados as number) + 1; aGravar.push({ id: txt(l.id), campos: v.campos as R }); }
+        else if (v.acao === "jaVinculado") relatorio.jaVinculados = (relatorio.jaVinculados as number) + 1;
+        else if (v.acao === "ambiguo") { relatorio.ambiguos = (relatorio.ambiguos as number) + 1; guarde(relatorio.amostrasAmbiguas as string[], txt(l.amostra)); }
+        else { relatorio.semEntrada = (relatorio.semEntrada as number) + 1; guarde(relatorio.amostrasSemEntrada as string[], txt(l.amostra)); }
+      }
+      if (simular) return json({ ok: true, simulado: true, relatorio });
+      // Grava em lotes, relendo cada lote imediatamente antes de escrever: outro analista
+      // pode ter aprovado ou corrigido um lançamento depois da leitura lá de cima.
+      let gravados = 0;
+      try {
+        for (let i = 0; i < aGravar.length; i += 200) {
+          const lote = aGravar.slice(i, i + 200);
+          const { data, error: erroLeitura } = await sb.from("ml_registros").select("id,registro")
+            .eq("colecao", "mb_lancamentos").eq("apagado", false).in("id", lote.map((x) => txt(x.id)));
+          if (erroLeitura) throw erroLeitura;
+          const agora2 = new Date().toISOString();
+          const linhas = (data ?? []).map((row: R) => {
+            const atual = row.registro as R;
+            const campos = lote.find((x) => txt(x.id) === txt(row.id))?.campos as R;
+            // Confere de novo no registro fresco: se outro já vinculou, não mexe.
+            if (!campos || atual.entradaId) return null;
+            return { colecao: "mb_lancamentos", id: txt(row.id), registro: { ...atual, ...campos, vinculadoEm: agora2, vinculadoPor: usuario }, apagado: false, atualizado_em: agora2 };
+          }).filter(Boolean);
+          if (!linhas.length) continue;
+          const { error } = await sb.from("ml_registros").upsert(linhas, { onConflict: "colecao,id" });
+          if (error) throw error;
+          gravados += linhas.length;
+        }
+      } catch (e) {
+        relatorio.vinculados = gravados;
+        relatorio.interrompido = true;
+        await auditar(usuario, "VINCULOU_IMPORTADOS", "mb-vinculo-2026", relatorio);
+        throw e;
+      }
+      relatorio.vinculados = gravados;
+      await auditar(usuario, "VINCULOU_IMPORTADOS", "mb-vinculo-2026", relatorio);
+      return json({ ok: true, relatorio });
+    }
+
     if (acao === "mbImportar") {
       if (!direcao) return json({ erro: "Só a direção importa os cadernos de 2026.", semPermissao: true }, 403);
       const lancs = (Array.isArray(body.lancamentos) ? body.lancamentos : []).slice(0, 300).map((r: R) => limparLancamentoImportado(r)).filter(Boolean) as R[];
       const verifs = (Array.isArray(body.verificacoes) ? body.verificacoes : []).slice(0, 300).map((r: R) => limparVerificacaoImportada(r)).filter(Boolean) as R[];
       if (!lancs.length && !verifs.length) return json({ erro: "Nada válido para importar nesta parte do arquivo." }, 400);
       if (lancs.length) {
-        // número da amostra -> { os, entradaId } das Entradas
+        // Mesmo índice da ação vincularImportados: número em duas entradas não é vinculado.
         const entradas = await lerColecao("lab_entradas");
-        const porAmostra = new Map<string, R>();
-        for (const e of entradas) {
-          if (e.cancelada || e.descartado) continue;
-          for (const a of amostrasDaEntrada(e) as R[]) {
-            const k = chaveAmostra(a.numero);
-            if (k && !porAmostra.has(k)) porAmostra.set(k, { os: e.os, entradaId: e.id });
-          }
-        }
+        const indice = indiceAmostras(entradas, { amostrasDe: amostrasDaEntrada });
         for (const l of lancs) {
-          const e = porAmostra.get(chaveAmostra(l.amostra));
-          if (e) { l.os = txt(e.os); l.entradaId = txt(e.id); }
+          const v = vinculoDoLancamento(l, indice) as R;
+          if (v.acao === "vincular") Object.assign(l, v.campos as R);
         }
       }
       const linhas = [

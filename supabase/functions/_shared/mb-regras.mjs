@@ -14,7 +14,7 @@
 //     um limite por versão do parâmetro, regra única (≤ limite = aceito).
 // Valores que o laboratório ainda vai confirmar ficam em versao.aDefinir (a tela mostra "a definir").
 
-import { amostrasDaEntrada } from "./amostras.mjs";
+import { amostrasDaEntrada, normalizarAmostra } from "./amostras.mjs";
 
 import { conferirLotesCqa } from "./cqa-regras.mjs";
 
@@ -622,8 +622,54 @@ export function cadernosDoParametroDaFicha(nome, matriz, catalogo = CATALOGO) {
 }
 
 // entradas: registros das Entradas de amostras; lancados: [{ amostra, parametroFicha }].
-export function filaAmostras(entradas, lancados, { amostrasDe = amostrasDaEntrada, catalogo = CATALOGO } = {}) {
+/* ---- vínculo dos lançamentos importados com as amostras das Entradas ----
+   Os lançamentos vindos das planilhas de 2026 têm só o número da amostra. Aqui o número
+   é casado com as Entradas pelo `numero` que normalizarAmostra devolve ("00005372/2026"
+   → "5372/2026"). Número que aparece em duas entradas ativas NÃO é vinculado: vincular
+   à entrada errada é pior do que não vincular. */
+const chaveAmostraNum = (v) => normalizarAmostra(v)?.numero ?? null;
+
+// número da amostra → entrada; null marca número ambíguo (em duas ou mais entradas).
+export function indiceAmostras(entradas, { amostrasDe = amostrasDaEntrada } = {}) {
+  const i = new Map();
+  for (const e of entradas || []) {
+    if (e.cancelada || e.descartado || !e.id) continue;  // sem id não há vínculo a gravar
+    for (const a of amostrasDe(e)) {
+      const chave = chaveAmostraNum(a.numero);
+      if (!chave) continue;
+      if (i.get(chave)?.entradaId === e.id) continue;     // repetido na mesma entrada: não é ambiguidade
+      if (i.has(chave)) { i.set(chave, null); continue; }  // ambíguo, e continua ambíguo
+      i.set(chave, { entradaId: e.id, os: e.os || "", codigo: a.codigo || normalizarAmostra(a.numero)?.codigo || "" });
+    }
+  }
+  return i;
+}
+
+// O que gravar num lançamento. Só preenche campo vazio; nunca sobrescreve.
+export function vinculoDoLancamento(l, indice) {
+  if (l?.entradaId) return { acao: "jaVinculado" };
+  const chave = chaveAmostraNum(l?.amostra);
+  if (!chave || !indice.has(chave)) return { acao: "semEntrada" };
+  const e = indice.get(chave);
+  if (!e) return { acao: "ambiguo" };
+  const campos = { entradaId: e.entradaId };
+  if (!l.os && e.os) campos.os = e.os;
+  if (!l.codigoAmostra && e.codigo) campos.codigoAmostra = e.codigo;
+  return { acao: "vincular", campos };
+}
+
+export function filaAmostras(entradas, lancados, { amostrasDe = amostrasDaEntrada, catalogo = CATALOGO, mostrarLancadas = false } = {}) {
   const feito = new Set((lancados || []).filter((l) => l.parametroFicha).map((l) => `${l.amostra}|${norm(l.parametroFicha)}`));
+  // Amostra SEM ficha: o sistema não sabe quantos ensaios foram pedidos, então ela sai da
+  // fila assim que tem qualquer lançamento (decisão da direção, 15/12/2026). O botão
+  // "ver as já lançadas" traz de volta, com os cadernos que ela já tem.
+  const porAmostra = new Map();
+  for (const l of lancados || []) {
+    const chave = chaveAmostraNum(l.amostra);
+    if (!chave || !l.parametro) continue;
+    if (!porAmostra.has(chave)) porAmostra.set(chave, new Set());
+    porAmostra.get(chave).add(l.parametro);
+  }
   const out = [];
   for (const e of entradas || []) {
     if (e.cancelada || e.descartado || ["SIM", "NA"].includes(e.finalizadoMb)) continue;
@@ -632,7 +678,10 @@ export function filaAmostras(entradas, lancados, { amostrasDe = amostrasDaEntrad
     for (const a of amostrasDe(e)) {
       const params = (a.parametros || []).filter((x) => x.interno !== false);
       if (!(a.parametros || []).length) {
-        out.push({ entradaId: e.id, os: e.os, recebidoEm: e.recebidoEm, matriz, amostra: a, pendentes: [], semParametros: true });
+        const lancadas = porAmostra.get(chaveAmostraNum(a.numero));
+        if (lancadas?.size && !mostrarLancadas) continue;
+        out.push({ entradaId: e.id, os: e.os, recebidoEm: e.recebidoEm, matriz, amostra: a, pendentes: [], semParametros: true,
+          cadernosLancados: [...(lancadas || [])].sort() });
         continue;
       }
       const pendentes = params.map((x) => ({ nome: x.nome, cadernos: cadernosDoParametroDaFicha(x.nome, matriz, catalogo) }))
