@@ -14,11 +14,11 @@
 //                  daqui em diante o vínculo sai ao vivo dos lançamentos dos cadernos
 //
 // Ações: painel · caderno · verificacoes · lancar · corrigir · aprovar · rastreabilidade · papeis / papeisSalvar
-//        · versaoSalvar · versaoAprovar · abrirAno · cqaListar · cqaSalvar · cqaConferir · cqaUso · cqaBuscarAmostra · cqaImportar · mbImportar (direção)
+//        · versaoSalvar · versaoAprovar · abrirAno · cqaListar · cqaSalvar · cqaConferir · cqaUso · cqaBuscarAmostra · cqaImportar · mbImportar (direção) · parametros
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
-  CATALOGO, parametroPorId, versaoInicial, calcularTudo, conferir, limparLancamentoImportado, limparVerificacaoImportada, podeLancar, duplicataDoLancamento,
+  CATALOGO, parametroPorId, versaoInicial, calcularTudo, conferir, limparLancamentoImportado, limparVerificacaoImportada, conferirVersao, podeLancar, duplicataDoLancamento,
   filaAmostras, resumoCadernos, titulo, MIN_JUSTIFICATIVA, linhaVerificacao,
 } from "../_shared/mb-regras.mjs";
 import { amostrasDaEntrada } from "../_shared/amostras.mjs";
@@ -410,6 +410,30 @@ Deno.serve(async (req) => {
       return json({ ok: true, ...papeis, contas: (contas ?? []).filter((c: R) => c.ativo) });
     }
 
+    // Cadastro dos parâmetros: catálogo + versão vigente e rascunho de cada um, com o que falta definir.
+    if (acao === "parametros") {
+      const [versoes, lancs] = await Promise.all([lerColecao("mb_versoes"), lerColecao("mb_lancamentos")]);
+      const porParam = new Map<string, R[]>();
+      for (const v of versoes) {
+        const k = txt(v.parametro);
+        porParam.set(k, [...(porParam.get(k) || []), v]);
+      }
+      const usados = new Map<string, number>();
+      for (const l of lancs) usados.set(txt(l.parametro), (usados.get(txt(l.parametro)) || 0) + 1);
+      const hoje = hojeBr();
+      const itens = CATALOGO.map((p) => {
+        const lista = [{ id: `${p.id}-v1`, parametro: p.id, ...versaoInicial(p) }, ...(porParam.get(p.id) || []).filter((v) => Number(v.numero) !== 1)]
+          .sort((a, b) => Number(a.numero) - Number(b.numero));
+        const gravadaV1 = (porParam.get(p.id) || []).find((v) => Number(v.numero) === 1);
+        if (gravadaV1) lista[0] = gravadaV1;
+        return {
+          parametro: p, versoes: lista, vigente: vigente(lista, hoje), rascunho: lista.find((v) => v.status === "RASCUNHO") ?? null,
+          lancamentos: usados.get(p.id) || 0,
+        };
+      });
+      return json({ ok: true, sou, usuario, hoje, itens });
+    }
+
     if (acao === "versaoSalvar" || acao === "versaoAprovar") {
       if (!sou.qualidade) return json({ erro: "Só a Qualidade (ou a direção) mexe nas versões dos parâmetros.", semPermissao: true }, 403);
       const p = parametroPorId(txt(body.parametro));
@@ -420,12 +444,17 @@ Deno.serve(async (req) => {
         const vig = txt(body.vigenciaDesde);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(vig)) return json({ erro: "Informe a data de vigência." }, 400);
         const base = vigente(versoes, vig);
-        const config = { ...(base.config as R), ...((body.config ?? {}) as R) };
-        if (JSON.stringify(config).length > 20000) return json({ erro: "Configuração grande demais." }, 400);
+        // a Qualidade manda a configuração inteira da tela; o que vier fora do formato é recusado
+        const bruta = { ...(base.config as R), ...((body.config ?? {}) as R) };
+        const doc = curto(body.documento ?? base.documento, 80);
+        const conf = conferirVersao(p, bruta, doc);
+        if (conf.erros.length) return json({ erro: conf.erros.join(" "), erros: conf.erros }, 400);
+        const config = conf.config;
+        if (JSON.stringify(config).length > 200000) return json({ erro: "Configuração grande demais." }, 400);
         const numero = Math.max(...versoes.map((v) => Number(v.numero))) + 1;
         const reg = {
           id: `${p.id}-v${numero}`, parametro: p.id, numero, vigenciaDesde: vig, status: "RASCUNHO",
-          documento: curto(body.documento ?? base.documento, 80), config, aDefinir: Array.isArray(body.aDefinir) ? body.aDefinir : base.aDefinir,
+          documento: doc, config, aDefinir: conf.aDefinir,
           mudanca: curto(body.mudanca, 500), autor: usuario, criadoEm: agora,
         };
         // a v1 do catálogo passa a existir no banco para o histórico ficar completo

@@ -88,3 +88,17 @@ export async function importarCadernos(arquivo, aoProgresso = () => {}) {
   }
   return { lancamentos: lancamentos.length, verificacoes: verificacoes.length, comOs };
 }
+
+// Cadastro dos parâmetros: catálogo com a versão vigente, o rascunho e o que falta definir.
+export const lerParametros = () => chamar("parametros");
+// Versões dos parâmetros (Qualidade): rascunho e aprovação.
+export async function salvarVersao(dados) {
+  const r = await chamar("versaoSalvar", dados);
+  if (!r?.versao?.id) throw new Error("O servidor não confirmou a versão. Recarregue e confira.");
+  return r.versao;
+}
+export async function aprovarVersao(parametro, id) {
+  const r = await chamar("versaoAprovar", { parametro, id });
+  if (!r?.versao?.id) throw new Error("O servidor não confirmou a aprovação. Recarregue e confira.");
+  return r.versao;
+}

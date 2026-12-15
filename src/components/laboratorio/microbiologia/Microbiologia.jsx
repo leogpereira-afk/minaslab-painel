@@ -5,6 +5,7 @@
 //   Cadernos: um por parâmetro e matriz, no ano escolhido.
 //   Verificações: precisão da duplicata (UFC, NMP, P/A, Endotoxina), como as abas VERIFICAÇÃO.
 //   Rastreabilidade (aprovador, Qualidade, direção): quem lançou, alterou e aprovou.
+//   Parâmetros (Qualidade): tabela NMP, tempo de incubação, faixa contável, limite do RLog, documento.
 //   CQA: preparo e liberação de lotes (meios, água, cepas, culturas, materiais), validade (FM-LAB-077).
 //   Papéis (direção): quem é analista, aprovador e Qualidade.
 // Regras em supabase/functions/_shared/mb-regras.mjs; dados pela Edge Function ml-microbiologia.
@@ -21,6 +22,7 @@ import CadernoParametro from "./CadernoParametro.jsx";
 import Rastreabilidade from "./Rastreabilidade.jsx";
 import Verificacoes from "./Verificacoes.jsx";
 import Cqa from "./Cqa.jsx";
+import Parametros from "./Parametros.jsx";
 
 const CURTO = { UFC_FILTRACAO: "UFC", UFC_PLACAS: "UFC", NMP: "NMP", PA: "P/A", ENDOTOXINA: "LAL", MEIO: "Meio" };
 
@@ -120,6 +122,7 @@ export default function Microbiologia() {
     { valor: "cadernos", rotulo: "Cadernos" },
     { valor: "verificacoes", rotulo: `Verificações${inaceitaveis ? ` (${inaceitaveis} inaceitável)` : ""}` },
     { valor: "cqa", rotulo: "CQA" },
+    { valor: "parametros", rotulo: "Parâmetros" },
     ...(d.sou.aprovador || d.sou.qualidade ? [{ valor: "rastreabilidade", rotulo: "Rastreabilidade" }] : []),
   ];
 
@@ -211,6 +214,7 @@ export default function Microbiologia() {
       {aba === "verificacoes" && <Verificacoes ano={ano} />}
       {aba === "rastreabilidade" && <Rastreabilidade />}
       {aba === "cqa" && <Cqa />}
+      {aba === "parametros" && <Parametros />}
 
       {escolher && (
         <Modal titulo={`Amostra ${escolher.amostra.numero}: em qual caderno?`} aberto aoFechar={() => setEscolher(null)} largura="max-w-lg">
