@@ -139,16 +139,22 @@ export default function BalaoMensagens() {
     const dx = e.clientX - a.x0, dy = e.clientY - a.y0;
     if (!a.moveu && Math.hypot(dx, dy) < ARRASTO_MIN) return;
     a.moveu = true;
-    setAo({ x: limitar(a.bx + dx, MARGEM, t.w - TAM - MARGEM), y: limitar(a.by + dy, MARGEM, t.h - TAM - MARGEM) });
+    a.ultimo = { x: limitar(a.bx + dx, MARGEM, t.w - TAM - MARGEM), y: limitar(a.by + dy, MARGEM, t.h - TAM - MARGEM) };
+    setAo(a.ultimo);
   };
-  const soltar = () => {
+  const soltar = (e) => {
     const a = arrasto.current;
     arrasto.current = null;
-    if (!a?.moveu || !ao) { setAo(null); return; }
-    const nova = emFracao(ao.x, ao.y, t);
+    if (a && e && !a.moveu && Math.hypot(e.clientX - a.x0, e.clientY - a.y0) >= ARRASTO_MIN) {
+      // arrasto rápido: o "mover" pode nem ter chegado antes de soltar
+      a.moveu = true;
+      a.ultimo = { x: limitar(a.bx + e.clientX - a.x0, MARGEM, t.w - TAM - MARGEM), y: limitar(a.by + e.clientY - a.y0, MARGEM, t.h - TAM - MARGEM) };
+    }
+    if (!a?.moveu || !a.ultimo) { setAo(null); return; }
+    const nova = emFracao(a.ultimo.x, a.ultimo.y, t);
     setPosicao(nova); gravarPosicao(nova); setAo(null);
     acabouDeArrastar.current = true; // o clique que vem depois de arrastar não abre o balão
-    setTimeout(() => { acabouDeArrastar.current = false; }, 0);
+    setTimeout(() => { acabouDeArrastar.current = false; }, 300);
   };
   // Prévias e janela abrem do lado do botão: à esquerda/direita e acima/abaixo dele.
   const ancora = (largura) => ({
