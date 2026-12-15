@@ -242,7 +242,14 @@ export const GRADE_LAL = [["1/1", 1], ["1/2", 0.5], ["1/4", 0.25], ["1/8", 0.125
 // Prefixo do lote interno: meio → o do meio; demais tipos têm o seu.
 export function prefixoDo(reg) {
   if (reg.tipo === "MEIO") return meioPorId(reg.meio)?.prefixo || "MEI";
-  return { AGUA: "AP", CULTURA: "CQ CET", ESTERILIZACAO: "EST MA", DESPIRO: "DESP" }[reg.tipo] || null;
+  // Culturas: cada cepa tem a sua sequência (CQ CET ECOLI 010/2026, CQ CET SAUREUS 010/2026).
+  if (reg.tipo === "CULTURA") return reg.cepaNome ? `CQ CET ${siglaCepa(reg.cepaNome)}` : "CQ CET";
+  return { AGUA: "AP", ESTERILIZACAO: "EST MA", DESPIRO: "DESP" }[reg.tipo] || null;
+}
+// "E.coli MRCEL2-11" → "ECOLI"; "B. subtillis MRCBS1-02" → "BSUBTILL".
+export function siglaCepa(nome) {
+  const palavras = String(nome || "").split(/\s+/).filter((w) => w && !/^MRC|\d/i.test(w));
+  return palavras.join("").normalize("NFD").replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 8) || "CEPA";
 }
 export const formatarLote = (prefixo, n, ano) => `${prefixo} ${String(n).padStart(3, "0")}/${ano}`;
 // Número de um lote já escrito ("MEI PCA 022/2026" → { prefixo, n: 22, ano: 2026 }).
@@ -423,4 +430,44 @@ export function limparCqa(tipo, b = {}) {
     }
   }
   return out;
+}
+
+/* ---------------- vínculo lote × amostras ---------------- */
+// "00000019/2026", "19/2026" e "OS 19 / 2026" são a mesma amostra.
+export function chaveAmostra(s) {
+  const m = /(\d+)\s*\/\s*(\d{4})/.exec(String(s || ""));
+  return m ? `${Number(m[1])}/${m[2]}` : String(s || "").trim().toUpperCase();
+}
+// O lançamento do caderno usou este registro do CQA? (lote do meio ou lote da cepa)
+export function lancamentoUsa(lanc, reg) {
+  const alvo = normLote(reg.loteInterno);
+  if (alvo && lotesDoTexto(lanc?.lotes).includes(alvo)) return true;
+  const cepa = String(reg.loteCepa || "").replace(/\s/g, "").toUpperCase();
+  return !!cepa && String(lanc?.cepas || "").replace(/\s/g, "").toUpperCase().includes(cepa);
+}
+
+/* ---------------- importação das planilhas (2026) ---------------- */
+// Registro vindo do arquivo de importação: só o formulário (limparCqa) + o que a importação
+// precisa guardar para rastrear (arquivo, aba, lote como estava, pendências, quem assinou no papel).
+export function limparImportado(r = {}) {
+  if (!tipoPorId(r.tipo) || !/^cqa-imp-[0-9a-f]{12}$/.test(String(r.id || ""))) return null;
+  const base = limparCqa(r.tipo, r);
+  const lista = (v, n) => (Array.isArray(v) ? v.slice(0, n).map((x) => corta(x, 300)).filter(Boolean) : []);
+  return {
+    ...base, id: r.id, loteInterno: corta(r.loteInterno, 60), cepaNome: corta(r.cepaNome, 160) || undefined,
+    situacao: r.situacao === "CONFERIDO" ? "CONFERIDO" : "AGUARDANDO",
+    preparadoPor: "importacao", preparadoPorNome: corta(r.preparadoPorNome, 80) || "Planilha",
+    conferidoPor: r.situacao === "CONFERIDO" ? "planilha" : null, conferidoPorNome: corta(r.conferidoPorNome, 80) || null,
+    conferidoEm: /^\d{4}-\d{2}-\d{2}T/.test(String(r.conferidoEm || "")) ? String(r.conferidoEm).slice(0, 24) : null,
+    criadoEm: /^\d{4}-\d{2}-\d{2}T/.test(String(r.criadoEm || "")) ? String(r.criadoEm).slice(0, 24) : null,
+    origem: "IMPORTADO_PLANILHA", arquivo: corta(r.arquivo, 200), aba: corta(r.aba, 60), loteOriginal: corta(r.loteOriginal, 80) || null,
+    obs: corta(r.obs, 600), pendencias: lista(r.pendencias, 20), revisao: 0, revisoes: [],
+  };
+}
+export function limparUso(u = {}) {
+  if (!/^cqa-imp-[0-9a-f]{12}$/.test(String(u.id || ""))) return null;
+  const amostras = (Array.isArray(u.amostras) ? u.amostras : []).slice(0, 5000)
+    .map((a) => ({ amostra: corta(a?.amostra, 40), caderno: corta(a?.caderno, 80), data: soData(a?.data) }))
+    .filter((a) => a.amostra);
+  return { id: u.id, amostras };
 }

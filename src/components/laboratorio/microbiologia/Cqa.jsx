@@ -6,13 +6,13 @@
 // Os lotes de meio conferidos alimentam o "Lote do meio" dos cadernos.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, Download, CheckCircle2, Pencil } from "lucide-react";
+import { Plus, Download, CheckCircle2, Pencil, X, Search, Upload } from "lucide-react";
 import { Segmented, CarregandoModulo, ErroModulo, Modal, Aviso, Empty } from "../../ui.jsx";
 import { baixarPlanilha } from "../../../lib/planilha.js";
 import {
   TIPOS, FORMULARIOS, camposDo, tipoPorId, meioPorId, situacaoValidade, SITUACAO, aprovado, resumoCqa, GRADE_LAL,
 } from "../../../../supabase/functions/_shared/cqa-regras.mjs";
-import { lerCqa, conferirRegistroCqa } from "../../../services/microbiologia.js";
+import { lerCqa, conferirRegistroCqa, lerUsoCqa, buscarAmostraCqa, importarCqa } from "../../../services/microbiologia.js";
 import FormCqa, { ChipValidade } from "./FormCqa.jsx";
 
 const dataBr = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "—");
@@ -35,6 +35,38 @@ function valorCampo(c, r) {
     case "grade": return GRADE_LAL.map(([k]) => `${k}: ${(v[k] || []).map((x) => (x === "P" ? "+" : x === "N" ? "−" : "?")).join(" ")}`).join(" · ");
     default: return String(v).replace(/^(\d+)\.(\d+)$/, "$1,$2");
   }
+}
+
+// Amostras analisadas com o lote (importadas das planilhas de 2026 + lançamentos do sistema).
+function AmostrasDoLote({ id }) {
+  const [itens, setItens] = useState(null);
+  const [erro, setErro] = useState("");
+  const [todos, setTodos] = useState(false);
+  useEffect(() => { lerUsoCqa(id).then(setItens).catch((e) => setErro(e.message)); }, [id]);
+  if (erro) return <p className="text-xs text-red-700">{erro}</p>;
+  if (!itens) return <p className="text-xs text-slate-500">Carregando amostras…</p>;
+  if (!itens.length) return <p className="text-xs text-slate-500">Nenhuma amostra registrada com este lote.</p>;
+  const lista = todos ? itens : itens.slice(0, 30);
+  return (
+    <div className="space-y-1">
+      <div className="max-h-72 overflow-auto rounded-xl border">
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 bg-slate-50 text-left text-slate-500"><tr>{["Amostra", "Caderno", "Data", "Origem"].map((h) => <th key={h} scope="col" className="px-2 py-1.5 font-semibold">{h}</th>)}</tr></thead>
+          <tbody>
+            {lista.map((u, i) => (
+              <tr key={`${u.amostra}-${u.caderno}-${i}`} className="border-t">
+                <td className="px-2 py-1.5 font-semibold">{u.amostra}{u.numero != null ? <span className="ml-1 font-normal text-slate-400">ID {u.numero}</span> : null}</td>
+                <td className="px-2 py-1.5">{u.caderno}</td>
+                <td className="px-2 py-1.5">{dataBr(u.data)}</td>
+                <td className="px-2 py-1.5 text-slate-500">{u.origem === "sistema" ? "lançamento" : "planilha 2026"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {itens.length > 30 && <button type="button" className="text-xs font-semibold text-teal-800 hover:underline" onClick={() => setTodos((x) => !x)}>{todos ? "Mostrar menos" : `Mostrar as ${itens.length} amostras`}</button>}
+    </div>
+  );
 }
 
 function Detalhe({ r, sou, usuario, hoje, aoFechar, aoEditar, aoConferido }) {
@@ -65,7 +97,18 @@ function Detalhe({ r, sou, usuario, hoje, aoFechar, aoEditar, aoConferido }) {
             </dl>
           </section>
         ))}
+        <section>
+          <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Amostras analisadas com este lote</h3>
+          <AmostrasDoLote id={r.id} />
+        </section>
+        {!!r.pendencias?.length && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            <b>Pendências encontradas na importação da planilha</b>
+            <ul className="mt-1 space-y-0.5">{r.pendencias.map((x) => <li key={x}>• {x}</li>)}</ul>
+          </div>
+        )}
         <dl className="grid grid-cols-[minmax(140px,220px)_1fr] gap-x-3 gap-y-1 border-t pt-2 text-xs">
+          {r.origem === "IMPORTADO_PLANILHA" && <><dt className="text-slate-500">Importado de</dt><dd>{r.arquivo} · aba {r.aba}{r.loteOriginal && r.loteOriginal !== r.loteInterno ? ` · lote na planilha: ${r.loteOriginal}` : ""}</dd></>}
           <dt className="text-slate-500">Registrado por</dt><dd>{r.preparadoPorNome || r.preparadoPor} · {dataHoraBr(r.criadoEm)}</dd>
           {r.alteradoPor && <><dt className="text-slate-500">Última alteração</dt><dd>{r.alteradoPor} · {dataHoraBr(r.alteradoEm)}{r.revisoes?.at(-1)?.motivo ? ` · “${r.revisoes.at(-1).motivo}”` : ""}</dd></>}
           {r.conferidoPor && <><dt className="text-slate-500">Conferido por</dt><dd>{r.conferidoPorNome || r.conferidoPor} · {dataHoraBr(r.conferidoEm)}</dd></>}
@@ -100,6 +143,23 @@ export default function Cqa() {
   const [form, setForm] = useState(null); // { tipo, inicial }
   const [aberto, setAberto] = useState(null);
   const [aviso, setAviso] = useState(null);
+  const [porAmostra, setPorAmostra] = useState(null); // { amostra, ids } | { carregando }
+  const [importando, setImportando] = useState("");
+  const importar = async (file) => {
+    if (!file) return;
+    setImportando("Lendo o arquivo…");
+    try {
+      const dados = JSON.parse(await file.text());
+      const r = await importarCqa(dados, (f, t) => setImportando(`Importando… parte ${f} de ${t}`));
+      setAviso({ tipo: "ok", texto: `Importação concluída: ${r.registros} registros do CQA e o vínculo de ${r.usos} lotes com as amostras. Registros que já existiam não foram alterados.` });
+      carregar();
+    } catch (e) { setAviso({ tipo: "erro", texto: e.message || "Não foi possível ler o arquivo." }); } finally { setImportando(""); }
+  };
+  const pareceAmostra = /\d+\s*\/\s*\d{4}/.test(busca);
+  const buscarAmostra = async () => {
+    setPorAmostra({ carregando: true });
+    try { setPorAmostra(await buscarAmostraCqa(busca)); } catch (e) { setPorAmostra(null); setAviso({ tipo: "erro", texto: e.message }); }
+  };
   const carregar = useCallback(() => { setErro(""); lerCqa().then(setD).catch((e) => setErro(e.message)); }, []);
   useEffect(() => { carregar(); }, [carregar]);
 
@@ -141,10 +201,23 @@ export default function Cqa() {
         <Segmented opcoes={[{ valor: "validade", rotulo: "Validade" }, ...TIPOS.map((t) => ({ valor: t.id, rotulo: `${t.curto} · ${registros.filter((r) => r.tipo === t.id).length}` }))]} valor={aba} onChange={(v) => { setAba(v); setBusca(""); }} />
       </div>
       {!!aguardando && <p className="text-xs text-amber-800">{aguardando} registro(s) aguardando conferência.</p>}
+      {d.sou.direcao && !registros.some((r) => r.origem === "IMPORTADO_PLANILHA") && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-slate-300 p-3 text-xs text-slate-600">
+          <span className="flex-1">Direção: importe os lotes de 2026 da pasta CQA - MICROBIOLOGIA com o arquivo <b>importacao-cqa-2026.json</b>, já com o vínculo às amostras dos cadernos.</span>
+          {importando ? <span className="font-semibold text-teal-800">{importando}</span> : (
+            <label className="btn-outline inline-flex h-9 cursor-pointer items-center gap-1.5"><Upload size={14} aria-hidden="true" />Importar planilhas 2026
+              <input type="file" accept=".json,application/json" className="sr-only" onChange={(e) => importar(e.target.files?.[0])} />
+            </label>
+          )}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="flex flex-wrap items-end gap-2">
-          <label className="block"><span className="label">Buscar lote</span><input className="input h-10 w-56 py-1.5" value={busca} onChange={(e) => setBusca(e.target.value)} /></label>
+          <label className="block"><span className="label">Buscar lote ou nº da amostra</span>
+            <input className="input h-10 w-64 py-1.5" value={busca} placeholder="MEI PCA 022/2026 ou 4426/2026" onChange={(e) => { setBusca(e.target.value); setPorAmostra(null); }}
+              onKeyDown={(e) => { if (e.key === "Enter" && pareceAmostra) { e.preventDefault(); buscarAmostra(); } }} /></label>
+          {pareceAmostra && <button type="button" className="btn-outline inline-flex h-10 items-center gap-1.5" onClick={buscarAmostra}><Search size={14} aria-hidden="true" />Lotes usados na amostra</button>}
           {aba === "validade" && (
             <label className="block"><span className="label">Mostrar</span>
               <select className="input h-10 py-1.5" value={filtro} onChange={(e) => setFiltro(e.target.value)}>
@@ -161,6 +234,35 @@ export default function Cqa() {
       </div>
       {!pode && <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">Você consulta o CQA. Para registrar, a direção precisa marcar você como analista (Microbiologia › Papéis).</p>}
 
+      {porAmostra && (
+        porAmostra.carregando ? <p className="text-sm text-slate-500">Procurando os lotes da amostra…</p> : (
+          <div className="space-y-2 rounded-xl border border-teal-200 bg-teal-50/40 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <b className="text-sm text-slate-800">Lotes do CQA usados na amostra {porAmostra.amostra} ({porAmostra.ids.length})</b>
+              <button type="button" className="btn-ghost h-8 px-2" aria-label="Fechar a busca da amostra" onClick={() => setPorAmostra(null)}><X size={15} /></button>
+            </div>
+            {porAmostra.ids.length ? (
+              <div className="overflow-x-auto rounded-lg border bg-white">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr>{["Lote", "Registro", "Formulário", "Preparo", "Validade", "Condição"].map((h) => <th key={h} scope="col" className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
+                  <tbody>
+                    {registros.filter((r) => porAmostra.ids.includes(r.id)).map((r) => (
+                      <tr key={r.id} className="cursor-pointer border-t hover:bg-slate-50" onClick={() => setAberto(r)}>
+                        <th scope="row" className="px-3 py-2 text-left font-semibold"><button type="button" className="hover:underline" onClick={(e) => { e.stopPropagation(); setAberto(r); }}>{loteDe(r)}</button></th>
+                        <td className="px-3 py-2">{itemDe(r)}</td>
+                        <td className="px-3 py-2 text-xs text-slate-500">{tipoPorId(r.tipo)?.formulario}</td>
+                        <td className="px-3 py-2">{dataBr(dataDe(r))}</td>
+                        <td className="px-3 py-2">{dataBr(r.validade)}</td>
+                        <td className={`px-3 py-2 font-semibold ${aprovado(r) ? "text-emerald-800" : "text-red-700"}`}>{ROTULO_COND[r.condicao] || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p className="text-xs text-slate-600">Nenhum lote do CQA ligado a essa amostra.</p>}
+          </div>
+        )
+      )}
       {aba === "validade" ? (
         comValidade.length ? (
           <div className="overflow-x-auto rounded-xl border bg-white">

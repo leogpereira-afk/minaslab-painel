@@ -9,7 +9,7 @@ export const ROTULO_CAMPO = {
 };
 export const ACOES = {
   LANCOU: "Lançou", CORRIGIU: "Alterou", APROVOU: "Aprovou", PAPEIS: "Mudou os papéis",
-  CQA_CRIOU: "Registrou no CQA", CQA_ALTEROU: "Alterou registro do CQA", CQA_CONFERIU: "Conferiu registro do CQA",
+  CQA_CRIOU: "Registrou no CQA", CQA_ALTEROU: "Alterou registro do CQA", CQA_CONFERIU: "Conferiu registro do CQA", CQA_IMPORTOU: "Importou as planilhas do CQA",
   VERSAO_CRIADA: "Criou versão do parâmetro", VERSAO_APROVADA: "Aprovou versão do parâmetro", ABRIU_ANO: "Abriu os cadernos do ano",
 };
 

@@ -10,9 +10,11 @@
 //   mb_auditoria   trilha: só inserção, nunca alterada nem apagada
 //   cqa_registros  CQA (CQA-LAB-001/005/006/007/008/009/040/068): lotes preparados, cepas, materiais
 //   cqa_lote       reserva do nº do lote interno (chave = lote), para dois preparos não pegarem o mesmo
+//   cqa_uso        amostras que usaram cada lote, importadas das planilhas de 2026 (id = id do registro);
+//                  daqui em diante o vínculo sai ao vivo dos lançamentos dos cadernos
 //
 // Ações: painel · caderno · verificacoes · lancar · corrigir · aprovar · rastreabilidade · papeis / papeisSalvar
-//        · versaoSalvar · versaoAprovar · abrirAno · cqaListar · cqaSalvar · cqaConferir
+//        · versaoSalvar · versaoAprovar · abrirAno · cqaListar · cqaSalvar · cqaConferir · cqaUso · cqaBuscarAmostra · cqaImportar (direção)
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
@@ -20,7 +22,7 @@ import {
   filaAmostras, resumoCadernos, titulo, MIN_JUSTIFICATIVA, linhaVerificacao,
 } from "../_shared/mb-regras.mjs";
 import { amostrasDaEntrada } from "../_shared/amostras.mjs";
-import { tipoPorId, limparCqa, conferirCqa, prefixoDo, proximoLote, normLote, resumoCqa, GRUPOS_ESTOQUE } from "../_shared/cqa-regras.mjs";
+import { tipoPorId, limparCqa, conferirCqa, prefixoDo, proximoLote, normLote, resumoCqa, GRUPOS_ESTOQUE, chaveAmostra, lancamentoUsa, limparImportado, limparUso } from "../_shared/cqa-regras.mjs";
 
 const U = Deno.env.get("SUPABASE_URL")!;
 const K = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SB_SECRET_KEY")!;
@@ -471,6 +473,51 @@ Deno.serve(async (req) => {
       await gravar("cqa_registros", reg);
       for (const k of mudou) await auditar(usuario, "CQA_ALTEROU", txt(reg.id), { tipo, lote: reg.loteInterno ?? null, campo: k, antes: antes[k] ?? null, depois: dados[k] ?? null, motivo: motivo || null });
       return json({ ok: true, registro: reg });
+    }
+
+    // Amostras analisadas com um lote do CQA: as da importação (planilhas 2026) + os lançamentos do sistema.
+    if (acao === "cqaUso") {
+      const reg = await lerUm("cqa_registros", txt(body.id));
+      if (!reg) return json({ erro: "Registro do CQA não encontrado." }, 404);
+      const [importado, lancs] = await Promise.all([lerUm("cqa_uso", txt(reg.id)), lerColecao("mb_lancamentos")]);
+      const itens: R[] = ((importado?.amostras as R[]) || []).map((u) => ({ ...u, origem: "planilha" }));
+      for (const l of lancs) {
+        if (!lancamentoUsa(l, reg)) continue;
+        const p = parametroPorId(txt(l.parametro));
+        itens.push({ amostra: l.amostra, os: l.os, caderno: p ? titulo(p, Number(l.ano)) : l.parametro, data: txt(l.incubadoEm || l.lidoEm).slice(0, 10), origem: "sistema", numero: l.numero ?? null, resultado: (l.resultado as R)?.texto ?? null });
+      }
+      itens.sort((a, b) => txt(b.data).localeCompare(txt(a.data)));
+      return json({ ok: true, id: reg.id, itens });
+    }
+
+    // Lotes do CQA usados numa amostra (busca pelo número da amostra).
+    if (acao === "cqaBuscarAmostra") {
+      const chave = chaveAmostra(body.amostra);
+      if (!/\d/.test(chave)) return json({ erro: "Informe o número da amostra (ex.: 4426/2026)." }, 400);
+      const [usos, regs, lancs] = await Promise.all([lerColecao("cqa_uso"), lerColecao("cqa_registros"), lerColecao("mb_lancamentos")]);
+      const ids = new Set<string>();
+      for (const u of usos) if (((u.amostras as R[]) || []).some((a) => chaveAmostra(a.amostra) === chave)) ids.add(txt(u.id));
+      const daAmostra = lancs.filter((l) => chaveAmostra(l.amostra) === chave);
+      for (const r of regs) if (daAmostra.some((l) => lancamentoUsa(l, r))) ids.add(txt(r.id));
+      return json({ ok: true, amostra: chave, ids: [...ids] });
+    }
+
+    // Importação das planilhas do CQA de 2026 (arquivo gerado na migração). Só a direção.
+    // Em partes; registro que já existe não é sobrescrito (insert que ignora repetidos).
+    if (acao === "cqaImportar") {
+      if (!direcao) return json({ erro: "Só a direção importa as planilhas do CQA.", semPermissao: true }, 403);
+      const regs = (Array.isArray(body.registros) ? body.registros : []).slice(0, 200).map((r: R) => limparImportado(r)).filter(Boolean) as R[];
+      const usos = (Array.isArray(body.usos) ? body.usos : []).slice(0, 200).map((u: R) => limparUso(u)).filter(Boolean) as R[];
+      const linhas = [
+        ...regs.map((r) => ({ colecao: "cqa_registros", id: txt(r.id), registro: { ...r, importadoEm: agora, importadoPor: usuario }, apagado: false, atualizado_em: agora })),
+        ...usos.map((u) => ({ colecao: "cqa_uso", id: txt(u.id), registro: u, apagado: false, atualizado_em: agora })),
+        ...regs.filter((r) => txt(r.loteInterno)).map((r) => ({ colecao: "cqa_lote", id: normLote(r.loteInterno), registro: { id: normLote(r.loteInterno), em: agora, por: "importacao" }, apagado: false, atualizado_em: agora })),
+      ];
+      if (!linhas.length) return json({ erro: "Nada válido para importar nesta parte do arquivo." }, 400);
+      const { error } = await sb.from("ml_registros").upsert(linhas, { onConflict: "colecao,id", ignoreDuplicates: true });
+      if (error) throw error;
+      if (regs.length) await auditar(usuario, "CQA_IMPORTOU", "cqa-importacao", { registros: regs.length, usos: usos.length });
+      return json({ ok: true, registros: regs.length, usos: usos.length });
     }
 
     if (acao === "cqaConferir") {

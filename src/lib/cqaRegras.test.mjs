@@ -103,3 +103,31 @@ test("o servidor guarda só os campos do formulário, no formato certo", () => {
   const k = limparCqa("KIT_LAL", { grade: { "1/8": ["P", "X", "N", "P"] } });
   assert.deepEqual(k.grade["1/8"], ["P", "", "N", "P"]);
 });
+
+import { siglaCepa } from "../../supabase/functions/_shared/cqa-regras.mjs";
+test("cultura: cada cepa tem a sua sequência de lote", () => {
+  assert.equal(siglaCepa("E.coli MRCEL2-11"), "ECOLI");
+  assert.equal(siglaCepa("B. subtillis MRCBS1-02"), "BSUBTILL");
+  assert.equal(prefixoDo({ tipo: "CULTURA", cepaNome: "S.aureus MRCSA3-04" }), "CQ CET SAUREUS");
+});
+
+import { chaveAmostra, lancamentoUsa } from "../../supabase/functions/_shared/cqa-regras.mjs";
+test("vínculo com as amostras: mesmo número em formatos diferentes; lote do meio ou da cepa", () => {
+  assert.equal(chaveAmostra("00000019/2026"), "19/2026");
+  assert.equal(chaveAmostra("19 / 2026"), "19/2026");
+  const pca = { loteInterno: "MEI PCA 022/2026" }, cepa = { loteCepa: "MRCEL2-11" };
+  assert.equal(lancamentoUsa({ lotes: "MEI PCA 022/2026 / MEI EC 018/2026" }, pca), true);
+  assert.equal(lancamentoUsa({ lotes: "MEI PCA 023/2026" }, pca), false);
+  assert.equal(lancamentoUsa({ cepas: "P: E. coli MRCEL2-11 · N: S. aureus MRCSA3-03" }, cepa), true);
+});
+
+import { limparImportado, limparUso } from "../../supabase/functions/_shared/cqa-regras.mjs";
+test("importação: só aceita registros com id da importação, e guarda o rastro da planilha", () => {
+  assert.equal(limparImportado({ tipo: "MEIO", id: "qualquer" }), null);
+  const r = limparImportado({ tipo: "MEIO", id: "cqa-imp-0123456789ab", meio: "pca", loteInterno: "MEI PCA 022/2026", situacao: "CONFERIDO", conferidoPorNome: "Lidyane", arquivo: "x.xlsx", aba: "022-2026", pendencias: ["a"], hack: 1, preparadoPor: "alguem" });
+  assert.equal(r.preparadoPor, "importacao");
+  assert.equal(r.conferidoPor, "planilha");
+  assert.equal(r.hack, undefined);
+  assert.deepEqual(r.pendencias, ["a"]);
+  assert.deepEqual(limparUso({ id: "cqa-imp-0123456789ab", amostras: [{ amostra: "19/2026", caderno: "AGUA · X", data: "2026-01-07", z: 1 }, { amostra: "" }] }).amostras, [{ amostra: "19/2026", caderno: "AGUA · X", data: "2026-01-07" }]);
+});
