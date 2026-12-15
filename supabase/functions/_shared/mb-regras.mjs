@@ -166,6 +166,11 @@ export function versaoInicial(p) {
     else { config.tabelaNmp = null; config.nmpTubos = 3; config.nmpVolumeBase = 1; aDefinir.push("tabelaNmp"); } // POP-063 (ISO 4831): 3 tubos, 1 · 0,1 · 0,01 mL
   }
   if (p.familia === "ENDOTOXINA") { config.sensibilidade = 0.125; config.diluicoesLal = ["Direta", "1/2", "1/3"]; }
+  // Fórmula do cálculo: a do caderno de análise validado (decisão da direção, 15/12/2026).
+  if (variantesDa(p).length) {
+    config.varianteCalculo = variantePadrao(p).id;
+    config.justificativaCalculo = "Conta do caderno de análise validado (planilhas de 2026).";
+  }
   const tipoLimite = p.familia === "NMP" ? "NMP" : p.familia === "ENDOTOXINA" ? "ENDOTOXINA" : p.familia.startsWith("UFC") ? "UFC" : null;
   if (tipoLimite) config.limiteRlog = CRITERIO_PRECISAO_2026[tipoLimite];
   return { numero: 1, vigenciaDesde: "2026-01-01", status: "VIGENTE", documento: p.documento, config, aDefinir, origem: "POPs rev.02 (09/01/2026) e FM-LAB-028 2026" };
@@ -796,6 +801,10 @@ export const CAMPOS_VERSAO = {
 };
 export const camposDaVersao = (p) => [
   ...CAMPO_COMUM, ...(CAMPOS_VERSAO[p.familia] || []),
+  ...(variantesDa(p).length ? [
+    { k: "varianteCalculo", r: "Fórmula do cálculo", t: "variante", dica: "A conta que o caderno de análise validado usa. Trocar aqui muda o cálculo de todo lançamento novo." },
+    { k: "justificativaCalculo", r: "Por que esta fórmula", t: "texto", dica: "Fica no histórico da versão, para a auditoria." },
+  ] : []),
   ...(p.confirmacao === "atipicas" ? [{ k: "regraAtipicas", r: "Regra das colônias atípicas", t: "opcao",
     op: [["ISO_9308", "ISO 9308-1: típicas + atípicas confirmadas"], ["SO_TIPICAS", "Só as colônias típicas"]],
     dica: "Confirme como o laboratório conta as atípicas." }] : []),
@@ -841,6 +850,9 @@ export function conferirVersao(p, config = {}, documento = null) {
       const { tabela, recusadas } = limparTabelaNmp(v, Number(config.nmpTubos ?? p.familia === "NMP" ? config.nmpTubos ?? 5 : 5));
       if (recusadas.length) erros.push(`Tabela NMP: ${recusadas.length} combinação(ões) fora do formato (ex.: ${recusadas[0]}).`);
       if (Object.keys(tabela).length) out[c.k] = tabela;
+    } else if (c.t === "variante") {
+      if (!variantesDa(p).some((x) => x.id === v)) { erros.push(`${c.r}: escolha uma das fórmulas deste parâmetro.`); continue; }
+      out[c.k] = v;
     } else if (c.t === "opcao") {
       if (!(c.op || []).some(([x]) => x === v)) { erros.push(`${c.r}: escolha uma das opções.`); continue; }
       out[c.k] = v;

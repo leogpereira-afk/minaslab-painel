@@ -477,7 +477,7 @@ test("tabela NMP: 3 tubos tem 64 combinações; valor fora do formato é recusad
 
 test("cadastro: confere os números e tira da lista o que foi definido", () => {
   const p = par("alim-colif-totais-nmp");
-  const r = conferirVersao(p, { tempoMinHoras: "24", limiteRlog: "0,0798", nmpTubos: 3, nmpVolumeBase: 1, tabelaNmp: { "0-0-0": "< 3" }, unidade: "NMP/g", lq: 1 });
+  const r = conferirVersao(p, { tempoMinHoras: "24", limiteRlog: "0,0798", nmpTubos: 3, nmpVolumeBase: 1, tabelaNmp: { "0-0-0": "< 3" }, unidade: "NMP/g", lq: 1, varianteCalculo: "tabelaCadastrada", justificativaCalculo: "Tabela da ISO 4831." });
   assert.equal(r.config.tempoMinHoras, 24);
   assert.equal(r.config.limiteRlog, 0.0798);
   assert.deepEqual(r.aDefinir, []);
@@ -601,4 +601,28 @@ test("memória do NMP mostra a combinação e o valor da tabela", () => {
   const m = memoriaCalculo(par("agua-colif-totais-nmp"), cfg("agua-colif-totais-nmp"), { series: [5, 5, 2], diluicao: 10 });
   assert.match(m, /5-5-2/);
   assert.match(m, /540/);
+});
+
+test("versão inicial já vem com a variante da planilha e não fica a definir", () => {
+  const v = vi2(par("agua-ctb"));
+  assert.equal(v.config.varianteCalculo, "planilha2026");
+  assert.ok(!v.aDefinir.includes("varianteCalculo"));
+  assert.equal(vi2(par("agua-staphylococcus")).config.varianteCalculo, "coagulase");
+  assert.equal(vi2(par("alim-bolores")).config.varianteCalculo, "placasPonderada");
+});
+
+test("cadastro recusa variante de outra família", () => {
+  const { erros } = conferirVersao(par("agua-colif-totais-nmp"), { varianteCalculo: "pop056" }, "POP-LAB-061");
+  assert.ok(erros.some((e) => /fórmula/i.test(e)), erros.join(" "));
+});
+
+test("cadastro aceita variante da própria família", () => {
+  const { config, erros } = conferirVersao(par("agua-ctb"), { varianteCalculo: "iso7218" }, "CDA-MB-003");
+  assert.deepEqual(erros, []);
+  assert.equal(config.varianteCalculo, "iso7218");
+});
+
+test("parâmetro sem variante não ganha o campo de fórmula", () => {
+  assert.ok(!camposDaVersao(par("agua-colif-totais-pa")).some((c) => c.k === "varianteCalculo"));
+  assert.ok(camposDaVersao(par("agua-ctb")).some((c) => c.k === "varianteCalculo"));
 });
