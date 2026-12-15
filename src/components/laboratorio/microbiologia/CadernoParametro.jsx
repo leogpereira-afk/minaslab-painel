@@ -1,6 +1,8 @@
 // Caderno de um parâmetro no ano: cabeçalho (documento, versão, valores a definir),
 // filtros e a tabela de lançamentos. "+ Lançar resultado" abre o formulário.
 
+import { Paginacao } from "../qualidade/comum.jsx";
+import { usePagina } from "./paginas.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Plus, AlertTriangle, Download } from "lucide-react";
 import { CarregandoModulo, ErroModulo, Aviso } from "../../ui.jsx";
@@ -35,6 +37,7 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
     return (d?.lancamentos || []).filter((l) => (!status || l.status === status || (status === "ALERTA" && l.temAlerta))
       && (!t || (String(l.numero ?? "") === t.replace(/^#/, "") || [l.os, l.amostra, l.codigoAmostra, l.analistaNome].join(" ").toLowerCase().includes(t))));
   }, [d, busca, status]);
+  const pag = usePagina(lista);
 
   if (erro) return <ErroModulo mensagem={erro} aoTentar={carregar} />;
   if (!d) return <CarregandoModulo />;
@@ -106,7 +109,7 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
             <tr>{["ID", "OS · amostra", "Incubação", "Leitura", "Resultado", "Branco", "Controles", "Duplicata", "Analista", "Status"].map((h) => <th key={h} scope="col" className="px-3 py-2.5 font-semibold">{h}</th>)}</tr>
           </thead>
           <tbody>
-            {lista.map((l) => {
+            {pag.itens.map((l) => {
               const st = STATUS[l.status] || { rotulo: l.status, classe: "" };
               return (
                 <tr key={l.id} className="cursor-pointer border-t hover:bg-slate-50" onClick={() => setAberto(l)}>
@@ -126,6 +129,7 @@ export default function CadernoParametro({ parametro, ano, amostras, prefill, vo
             {!lista.length && <tr><td colSpan="10" className="p-6 text-center text-slate-500">{d.lancamentos.length ? "Nenhum lançamento com esse filtro." : "Nenhum lançamento neste caderno ainda."}</td></tr>}
           </tbody>
         </table>
+          <Paginacao total={pag.total} pagina={pag.pagina} setPagina={pag.setPagina} porPagina={pag.porPagina} />
       </div>
       <p className="text-xs text-slate-500">Analista e data/hora são gravados pelo login. O histórico de lançamentos e alterações fica na aba Rastreabilidade.</p>
 

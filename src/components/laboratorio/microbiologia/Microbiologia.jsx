@@ -9,6 +9,8 @@
 //   Papéis (direção): quem é analista, aprovador e Qualidade.
 // Regras em supabase/functions/_shared/mb-regras.mjs; dados pela Edge Function ml-microbiologia.
 
+import { Paginacao } from "../qualidade/comum.jsx";
+import { usePagina } from "./paginas.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FlaskConical, BookOpen, Users, CalendarPlus } from "lucide-react";
 import { Segmented, CarregandoModulo, ErroModulo, Modal, Aviso, Empty } from "../../ui.jsx";
@@ -86,6 +88,8 @@ export default function Microbiologia() {
     return m;
   }, [d]);
 
+  const pagFila = usePagina(d?.fila, 24);
+
   if (erro) return <ErroModulo mensagem={erro} aoTentar={carregar} />;
   if (!d) return <CarregandoModulo />;
 
@@ -135,7 +139,7 @@ export default function Microbiologia() {
           <p className="text-sm text-slate-600">Amostras recebidas nas Entradas que ainda têm ensaio de micro para lançar. Os ensaios vêm da Ficha de Coleta (só os internos). Amostra sem ficha: escolha o caderno.</p>
           {!d.fila.length && <Empty>Nenhuma amostra esperando lançamento{d.somenteLeitura ? " (cadernos encerrados)" : ""}.</Empty>}
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {d.fila.map((f) => (
+            {pagFila.itens.map((f) => (
               <article key={`${f.entradaId}-${f.amostra.numero}`} className="card space-y-2 p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div><p className="font-semibold text-slate-900">{f.amostra.numero} <span className="text-xs font-normal text-slate-400">{f.amostra.codigo}</span></p>
@@ -159,6 +163,7 @@ export default function Microbiologia() {
               </article>
             ))}
           </div>
+          {pagFila.total > pagFila.porPagina && <div className="rounded-xl border bg-white"><Paginacao total={pagFila.total} pagina={pagFila.pagina} setPagina={pagFila.setPagina} porPagina={pagFila.porPagina} /></div>}
         </section>
       )}
 

@@ -131,3 +131,39 @@ test("importação: só aceita registros com id da importação, e guarda o rast
   assert.deepEqual(r.pendencias, ["a"]);
   assert.deepEqual(limparUso({ id: "cqa-imp-0123456789ab", amostras: [{ amostra: "19/2026", caderno: "AGUA · X", data: "2026-01-07", z: 1 }, { amostra: "" }] }).amostras, [{ amostra: "19/2026", caderno: "AGUA · X", data: "2026-01-07" }]);
 });
+
+import { numerarFaltantes, duplicarCqa } from "../../supabase/functions/_shared/cqa-regras.mjs";
+test("ID do CQA: 1, 2, 3… por formulário e ano, na ordem do preparo, continuando do maior", () => {
+  const regs = [
+    { id: "a", tipo: "MEIO", preparadoEm: "2026-03-01", loteInterno: "MEI PCA 003/2026" },
+    { id: "b", tipo: "MEIO", preparadoEm: "2026-01-10", loteInterno: "MEI PCA 001/2026" },
+    { id: "c", tipo: "AGUA", preparadoEm: "2026-02-01" },
+    { id: "d", tipo: "MEIO", preparadoEm: "2027-01-05" },
+    { id: "e", tipo: "MEIO", preparadoEm: "2026-02-01", numero: 7 },
+  ];
+  assert.deepEqual(numerarFaltantes(regs).map((x) => [x.id, x.numero]), [["b", 8], ["c", 1], ["a", 9], ["d", 1]]);
+  assert.deepEqual(numerarFaltantes(regs.filter((r) => r.numero == null).map((r, i) => ({ ...r, numero: i + 1 }))), []);
+});
+
+test("duplicar: leva meio, volume e reagentes; deixa em branco lote, datas e resultados", () => {
+  const r = { tipo: "MEIO", meio: "pca", volume: "1000 mL", esterilizado: "SIM", equipamento: "LAB042", loteInterno: "MEI PCA 022/2026", preparadoEm: "2026-12-01", validade: "2026-12-30",
+    reagentes: [{ produto: "PCA", lote: "606263", validade: "2029-06-26" }], condicao: "APROVADO", controleNegativo: "NEGATIVO", integridade: "C", ph: 7.0, cepas: "E.coli MRCEL2-11", numero: 22, id: "x", situacao: "CONFERIDO" };
+  const d = duplicarCqa(r, "2026-12-15");
+  assert.equal(d.meio, "pca");
+  assert.equal(d.volume, "1000 mL");
+  assert.deepEqual(d.reagentes, r.reagentes);
+  assert.notEqual(d.reagentes, r.reagentes);
+  assert.equal(d.preparadoEm, "2026-12-15");
+  for (const k of ["loteInterno", "validade", "condicao", "controleNegativo", "integridade", "ph", "numero", "id", "situacao"]) assert.equal(d[k], undefined, k);
+  const c = duplicarCqa({ tipo: "CULTURA", cepa: "cqa-1", cepaNome: "E.coli MRCEL2-11", meio: "MEI BHIA 003/2026", morfologia: "C" }, "2026-12-15");
+  assert.equal(c.cepaNome, "E.coli MRCEL2-11");
+  assert.equal(c.morfologia, undefined);
+});
+
+import { padraoFormulario } from "../../supabase/functions/_shared/cqa-regras.mjs";
+test("cada formulário do CQA tem código, título e revisão da planilha", () => {
+  assert.deepEqual(padraoFormulario("MEIO"), { codigo: "CQA-LAB-008", titulo: "CONTROLE DE QUALIDADE DE PREPARO DE MEIOS DE CULTURA PARA ANÁLISE", revisao: "01", emissao: "2024-12-29", extra: "Controle de Qualidade Analítica – CQA" });
+  assert.equal(padraoFormulario("AGUA").revisao, "01");
+  assert.equal(padraoFormulario("DESPIRO").revisao, "00");
+  for (const t of TIPOS) assert.ok(t.titulo && t.revisao && t.dataRevisao, t.id);
+});

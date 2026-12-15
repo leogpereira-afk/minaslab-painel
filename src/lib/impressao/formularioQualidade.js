@@ -36,9 +36,20 @@ td, th { border: 1px solid #000; padding: 3px 5px; vertical-align: top; }
 .marca { margin-top: 6px; text-align: center; font-weight: bold; font-size: 8pt; letter-spacing: .5px; }
 .sp { height: 6px; border: 0; padding: 0; }
 .ass { height: 12mm; }
+.quebra { break-before: page; page-break-before: always; height: 0; }
 @media screen { body { max-width: ${paisagem ? 277 : 190}mm; margin: 10mm auto; } .barra { position: sticky; top: 0; background: #fff; padding: 8px 0; text-align: right; } .barra button { font: 10pt Arial; padding: 6px 14px; } }
 @media print { .barra { display: none; } }
 `;
+
+/** Tabela do cabeçalho (logo, nome, código, emissão, revisão, emitente). Repetida quando um PDF tem vários registros. */
+export function cabecalhoFormulario(form) {
+  const logoUrl = new URL(logo, window.location.href).href;
+  return `<table class="cab"><tr>
+  <td class="logo"><img src="${esc(logoUrl)}" alt="MinasLab"></td>
+  <td class="nome">${esc(form.titulo)}</td>
+  <td class="meta"><div>${esc(form.codigo)}</div><div>Emissão: ${esc(dataBr(form.emissao)) || "—"}</div><div>Rev. ${esc(form.revisao)}${form.emissao ? ` - ${esc(dataBr(form.emissao))}` : ""}</div><div>${esc(form.extra || `Emitente: ${form.emitente || "Comitê da Qualidade"}`)}</div></td>
+</tr></table>`;
+}
 
 /**
  * Abre a impressão numa janela própria. `corpo` é o HTML das linhas do formulário (já escapado).
@@ -47,15 +58,10 @@ td, th { border: 1px solid #000; padding: 3px 5px; vertical-align: top; }
 export function htmlDoFormulario({ form, corpo, impressoPor, controlada = true, paisagem = false }) {
   const agora = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
   const rodape = `${form.codigo} · Rev. ${form.revisao} · ${controlada ? "CÓPIA CONTROLADA – REPRODUÇÃO PROIBIDA" : "CÓPIA NÃO CONTROLADA"} · impresso em ${agora}${impressoPor ? ` por ${impressoPor}` : ""}`;
-  const logoUrl = new URL(logo, window.location.href).href;
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(form.codigo)} - ${esc(form.titulo)}</title>
 <style>${css(rodape, paisagem)}</style></head><body>
 <div class="barra"><button onclick="window.print()">Imprimir</button></div>
-<table class="cab"><tr>
-  <td class="logo"><img src="${esc(logoUrl)}" alt="MinasLab"></td>
-  <td class="nome">${esc(form.titulo)}</td>
-  <td class="meta"><div>${esc(form.codigo)}</div><div>Emissão: ${esc(dataBr(form.emissao)) || "—"}</div><div>Rev. ${esc(form.revisao)}${form.emissao ? ` - ${esc(dataBr(form.emissao))}` : ""}</div><div>${esc(form.extra || `Emitente: ${form.emitente || "Comitê da Qualidade"}`)}</div></td>
-</tr></table>
+${cabecalhoFormulario(form)}
 ${corpo}
 <div class="marca">${controlada ? "CÓPIA CONTROLADA – REPRODUÇÃO PROIBIDA" : "CÓPIA NÃO CONTROLADA"}</div>
 </body></html>`;

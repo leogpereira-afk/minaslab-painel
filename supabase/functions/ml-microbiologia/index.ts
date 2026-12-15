@@ -22,7 +22,7 @@ import {
   filaAmostras, resumoCadernos, titulo, MIN_JUSTIFICATIVA, linhaVerificacao,
 } from "../_shared/mb-regras.mjs";
 import { amostrasDaEntrada } from "../_shared/amostras.mjs";
-import { tipoPorId, limparCqa, conferirCqa, prefixoDo, proximoLote, normLote, resumoCqa, GRUPOS_ESTOQUE, chaveAmostra, lancamentoUsa, limparImportado, limparUso } from "../_shared/cqa-regras.mjs";
+import { tipoPorId, limparCqa, conferirCqa, prefixoDo, proximoLote, normLote, resumoCqa, GRUPOS_ESTOQUE, chaveAmostra, lancamentoUsa, limparImportado, limparUso, numerarFaltantes, anoDoCqa } from "../_shared/cqa-regras.mjs";
 
 const U = Deno.env.get("SUPABASE_URL")!;
 const K = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SB_SECRET_KEY")!;
@@ -106,6 +106,31 @@ async function lotesDoEstoque(): Promise<R[]> {
   const todos = await lerColecao("estoque_lotes");
   return todos.filter((l) => grupos.has(txt(l.grupo).toUpperCase()) && l.statusGeral !== "Excluído")
     .map((l) => ({ id: l.id, produto: l.produto, lote: l.lote, fornecedor: l.fornecedor, validade: txt(l.validade).slice(0, 10), codigoID: l.codigoID, grupo: txt(l.grupo).toUpperCase(), unidade: l.unidade }));
+}
+
+// ID do registro do CQA (1, 2, 3… por formulário e ano). Cada número é reservado em mb_seq
+// (chave colecao+id): dois registros ao mesmo tempo nunca pegam o mesmo.
+async function reservarNumerosCqa(pedidos: { id: string; tipo: string; ano: number | null; numero: number }[]) {
+  if (!pedidos.length) return new Set<string>();
+  const agoraIso = new Date().toISOString();
+  const linhas = pedidos.map((p) => ({ colecao: "mb_seq", id: `cqa-${p.tipo}-${p.ano}-${p.numero}`, registro: { cqa: p.id, tipo: p.tipo, ano: p.ano, numero: p.numero, em: agoraIso }, apagado: false, atualizado_em: agoraIso }));
+  const { data, error } = await sb.from("ml_registros").upsert(linhas, { onConflict: "colecao,id", ignoreDuplicates: true }).select("id");
+  if (error) throw error;
+  return new Set((data || []).map((x: R) => txt(x.id)));
+}
+async function numerarCqa(todos: R[]) {
+  const faltam = numerarFaltantes(todos) as { id: string; numero: number; ano: number | null }[];
+  if (!faltam.length) return;
+  const porId = new Map(todos.map((r) => [txt(r.id), r]));
+  const ok = await reservarNumerosCqa(faltam.map((f) => ({ ...f, tipo: txt(porId.get(f.id)?.tipo) })));
+  const novos: R[] = [];
+  for (const f of faltam) {
+    const r = porId.get(f.id);
+    if (!r || !ok.has(`cqa-${r.tipo}-${f.ano}-${f.numero}`)) continue; // outro acesso numerou antes: fica para a próxima leitura
+    r.numero = f.numero;
+    novos.push({ colecao: "cqa_registros", id: txt(r.id), registro: r, apagado: false, atualizado_em: new Date().toISOString() });
+  }
+  if (novos.length) { const { error } = await sb.from("ml_registros").upsert(novos, { onConflict: "colecao,id" }); if (error) throw error; }
 }
 
 async function lerPapeis() {
@@ -419,8 +444,11 @@ Deno.serve(async (req) => {
     /* ---------------- CQA ---------------- */
     if (acao === "cqaListar") {
       const [registros, estoque] = await Promise.all([lerColecao("cqa_registros"), lotesDoEstoque()]);
+      await numerarCqa(registros); // registros antigos/importados ganham ID na primeira leitura
       registros.sort((a, b) => txt(b.criadoEm).localeCompare(txt(a.criadoEm)));
-      return json({ ok: true, sou, usuario, hoje: hojeBr(), registros, estoque });
+      // Formulários do CQA cadastrados na Lista Mestra (código, título, revisão vigente): prevalecem no cabeçalho.
+      const { data: documentos } = await sb.from("qualidade_documentos").select("codigo,titulo,revisao,vigencia_inicio").ilike("codigo", "CQA%");
+      return json({ ok: true, sou, usuario, hoje: hojeBr(), registros, estoque, documentos: documentos || [] });
     }
 
     if (acao === "cqaSalvar") {
@@ -446,9 +474,13 @@ Deno.serve(async (req) => {
           const { error } = await sb.from("ml_registros").insert({ colecao: "cqa_lote", id: lote, registro: { id: lote, em: agora, por: usuario }, apagado: false, atualizado_em: agora });
           if (error) return json({ erro: `O lote ${dados.loteInterno} acabou de ser usado por outra pessoa. Abra de novo para pegar o próximo número.` }, 409);
         }
-        const reg: R = { ...dados, id: `cqa-${Date.now().toString(36)}${rnd()}`, situacao: "AGUARDANDO", preparadoPor: usuario, preparadoPorNome: conta?.nome ?? usuario, criadoEm: agora, revisao: 0, revisoes: [] };
+        const novoId = `cqa-${Date.now().toString(36)}${rnd()}`;
+        const anoReg = anoDoCqa(dados) ?? anoAtual();
+        let numero = Math.max(0, ...todos.filter((r) => r.tipo === tipo && anoDoCqa(r) === anoReg).map((r) => Number(r.numero) || 0)) + 1;
+        for (let t = 0; t < 20; t++, numero++) if ((await reservarNumerosCqa([{ id: novoId, tipo, ano: anoReg, numero }])).size) break;
+        const reg: R = { ...dados, id: novoId, numero, situacao: "AGUARDANDO", preparadoPor: usuario, preparadoPorNome: conta?.nome ?? usuario, criadoEm: agora, revisao: 0, revisoes: [] };
         await gravar("cqa_registros", reg);
-        await auditar(usuario, "CQA_CRIOU", txt(reg.id), { tipo, lote: reg.loteInterno ?? null, resumo: resumoCqa(reg) });
+        await auditar(usuario, "CQA_CRIOU", txt(reg.id), { tipo, numero, lote: reg.loteInterno ?? null, resumo: resumoCqa(reg), duplicadoDe: txt(body.duplicadoDe) || null });
         return json({ ok: true, registro: reg });
       }
       const conferido = antes.situacao === "CONFERIDO";

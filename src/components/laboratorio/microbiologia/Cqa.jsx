@@ -5,12 +5,16 @@
 // Quem registra fica gravado pelo login; outra pessoa (aprovador ou Qualidade) confere.
 // Os lotes de meio conferidos alimentam o "Lote do meio" dos cadernos.
 
+import { Paginacao } from "../qualidade/comum.jsx";
+import { usePagina } from "./paginas.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, Download, CheckCircle2, Pencil, X, Search, Upload } from "lucide-react";
+import { Plus, Download, CheckCircle2, Pencil, X, Search, Upload, Copy, FileText } from "lucide-react";
 import { Segmented, CarregandoModulo, ErroModulo, Modal, Aviso, Empty } from "../../ui.jsx";
 import { baixarPlanilha } from "../../../lib/planilha.js";
+import { dadosDoFormulario } from "../../../lib/impressao/formularioQualidade.js";
+import { imprimirCqa } from "../../../lib/impressao/cqa.js";
 import {
-  TIPOS, FORMULARIOS, camposDo, tipoPorId, meioPorId, situacaoValidade, SITUACAO, aprovado, resumoCqa, GRADE_LAL,
+  TIPOS, FORMULARIOS, camposDo, tipoPorId, meioPorId, situacaoValidade, SITUACAO, aprovado, resumoCqa, GRADE_LAL, duplicarCqa, anoDoCqa, padraoFormulario,
 } from "../../../../supabase/functions/_shared/cqa-regras.mjs";
 import { lerCqa, conferirRegistroCqa, lerUsoCqa, buscarAmostraCqa, importarCqa } from "../../../services/microbiologia.js";
 import FormCqa, { ChipValidade } from "./FormCqa.jsx";
@@ -41,19 +45,18 @@ function valorCampo(c, r) {
 function AmostrasDoLote({ id }) {
   const [itens, setItens] = useState(null);
   const [erro, setErro] = useState("");
-  const [todos, setTodos] = useState(false);
+  const pag = usePagina(itens, 20);
   useEffect(() => { lerUsoCqa(id).then(setItens).catch((e) => setErro(e.message)); }, [id]);
   if (erro) return <p className="text-xs text-red-700">{erro}</p>;
   if (!itens) return <p className="text-xs text-slate-500">Carregando amostras…</p>;
   if (!itens.length) return <p className="text-xs text-slate-500">Nenhuma amostra registrada com este lote.</p>;
-  const lista = todos ? itens : itens.slice(0, 30);
   return (
     <div className="space-y-1">
       <div className="max-h-72 overflow-auto rounded-xl border">
         <table className="w-full text-xs">
           <thead className="sticky top-0 bg-slate-50 text-left text-slate-500"><tr>{["Amostra", "Caderno", "Data", "Origem"].map((h) => <th key={h} scope="col" className="px-2 py-1.5 font-semibold">{h}</th>)}</tr></thead>
           <tbody>
-            {lista.map((u, i) => (
+            {pag.itens.map((u, i) => (
               <tr key={`${u.amostra}-${u.caderno}-${i}`} className="border-t">
                 <td className="px-2 py-1.5 font-semibold">{u.amostra}{u.numero != null ? <span className="ml-1 font-normal text-slate-400">ID {u.numero}</span> : null}</td>
                 <td className="px-2 py-1.5">{u.caderno}</td>
@@ -64,12 +67,16 @@ function AmostrasDoLote({ id }) {
           </tbody>
         </table>
       </div>
-      {itens.length > 30 && <button type="button" className="text-xs font-semibold text-teal-800 hover:underline" onClick={() => setTodos((x) => !x)}>{todos ? "Mostrar menos" : `Mostrar as ${itens.length} amostras`}</button>}
+      <Paginacao total={pag.total} pagina={pag.pagina} setPagina={pag.setPagina} porPagina={pag.porPagina} />
     </div>
   );
 }
 
-function Detalhe({ r, sou, usuario, hoje, aoFechar, aoEditar, aoConferido }) {
+// "CQA-LAB-008 · Rev. 01 de 29/12/2024" (Lista Mestra prevalece quando o formulário está cadastrado).
+export const formDoTipo = (tipo, documentos) => dadosDoFormulario(documentos, padraoFormulario(tipo));
+const textoRev = (f) => `${f.codigo} · Rev. ${f.revisao}${f.emissao ? ` de ${dataBr(f.emissao)}` : ""}`;
+
+function Detalhe({ r, sou, usuario, hoje, documentos, aoFechar, aoEditar, aoDuplicar, aoConferido, aoErro }) {
   const [gravando, setGravando] = useState(false);
   const [erro, setErro] = useState("");
   const t = tipoPorId(r.tipo);
@@ -82,9 +89,11 @@ function Detalhe({ r, sou, usuario, hoje, aoFechar, aoEditar, aoConferido }) {
     try { aoConferido(await conferirRegistroCqa(r.id)); } catch (e) { setErro(e.message); } finally { setGravando(false); }
   };
   return (
-    <Modal titulo={`${resumoCqa(r) || t.nome} · ${t.formulario}`} aberto aoFechar={aoFechar} largura="max-w-3xl">
+    <Modal titulo={`ID ${r.numero ?? "—"} · ${resumoCqa(r) || t.nome} · ${t.formulario}`} aberto aoFechar={aoFechar} largura="max-w-3xl">
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700" title="Formulário e revisão vigente">{textoRev(formDoTipo(r.tipo, documentos))}</span>
+          {r.revisao > 0 && <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600" title="Alterações deste registro">Registro alterado {r.revisao}×</span>}
           <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.classe}`}>{st.rotulo}</span>
           <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${aprovado(r) ? "bg-emerald-50 text-emerald-800" : "bg-red-100 text-red-800"}`}>{ROTULO_COND[r.condicao] || "—"}</span>
           {r.validade && <ChipValidade validade={r.validade} hoje={hoje} />}
@@ -116,6 +125,8 @@ function Detalhe({ r, sou, usuario, hoje, aoFechar, aoEditar, aoConferido }) {
         {erro && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">{erro}</div>}
         {r.situacao !== "CONFERIDO" && proprio && !sou.direcao && <p className="text-xs text-slate-500">A conferência é feita por outra pessoa (aprovador ou Qualidade).</p>}
         <div className="flex flex-wrap justify-end gap-2 border-t pt-3">
+          <button type="button" className="btn-outline inline-flex items-center gap-1.5" onClick={() => { try { imprimirCqa({ registros: [r], documentos, impressoPor: usuario }); } catch (e) { aoErro(e.message); } }}><FileText size={14} aria-hidden="true" />Baixar PDF</button>
+          {(sou.analista || sou.aprovador || sou.qualidade) && <button type="button" className="btn-outline inline-flex items-center gap-1.5" onClick={() => aoDuplicar(r)}><Copy size={14} aria-hidden="true" />Duplicar</button>}
           {podeEditar && <button type="button" className="btn-outline inline-flex items-center gap-1.5" onClick={() => aoEditar(r)}><Pencil size={14} aria-hidden="true" />Alterar</button>}
           {podeConferir && <button type="button" className="btn-primary inline-flex items-center gap-1.5" disabled={gravando} onClick={conferir}><CheckCircle2 size={15} aria-hidden="true" />{gravando ? "Conferindo…" : "Conferir"}</button>}
         </div>
@@ -127,7 +138,7 @@ const FragmentoCampo = ({ c, r }) => (<><dt className="text-slate-500">{c.r}</dt
 
 // Colunas resumidas da lista de cada tipo.
 function colunas(tipo) {
-  const base = [["lote", "Lote"], ["item", tipo === "MEIO" ? "Meio / solução" : tipo === "CEPA" ? "Cepa" : tipo === "MATERIAL" ? "Material" : tipo === "CULTURA" ? "Cepa" : "Registro"], ["data", "Data"], ["validade", "Validade"], ["condicao", "Condição"], ["situacao", "Conferência"], ["por", "Registrado por"]];
+  const base = [["id", "ID"], ["lote", "Lote"], ["item", tipo === "MEIO" ? "Meio / solução" : tipo === "CEPA" ? "Cepa" : tipo === "MATERIAL" ? "Material" : tipo === "CULTURA" ? "Cepa" : "Registro"], ["data", "Data"], ["validade", "Validade"], ["condicao", "Condição"], ["situacao", "Conferência"], ["por", "Registrado por"]];
   return base;
 }
 const itemDe = (r) => (r.tipo === "MEIO" ? meioPorId(r.meio)?.nome : r.tipo === "CEPA" ? `${r.especie || ""} ${r.atcc ? `(${r.atcc})` : ""}` : r.tipo === "MATERIAL" ? r.material : r.tipo === "CULTURA" ? r.cepaNome : r.tipo === "ESTERILIZACAO" ? (r.itens || []).map((x) => x.material).join(", ") : r.tipo === "DESPIRO" ? `${r.quantidade || "?"} vidrarias` : r.tipo === "KIT_LAL" ? `λ ${String(r.sensibilidade || "").replace(".", ",")} EU/mL` : "Água purificada") || "—";
@@ -140,7 +151,7 @@ export default function Cqa() {
   const [aba, setAba] = useState("validade");
   const [filtro, setFiltro] = useState("atencao");
   const [busca, setBusca] = useState("");
-  const [form, setForm] = useState(null); // { tipo, inicial }
+  const [form, setForm] = useState(null); // { tipo, inicial, duplicadoDe }
   const [aberto, setAberto] = useState(null);
   const [aviso, setAviso] = useState(null);
   const [porAmostra, setPorAmostra] = useState(null); // { amostra, ids } | { carregando }
@@ -167,7 +178,9 @@ export default function Cqa() {
   const hoje = d?.hoje || new Date().toISOString().slice(0, 10);
   const doTipo = useMemo(() => {
     const t = busca.trim().toLowerCase();
-    return registros.filter((r) => r.tipo === aba && (!t || [loteDe(r), itemDe(r), r.preparadoPorNome].join(" ").toLowerCase().includes(t)));
+    const porId = /^#?\d{1,4}$/.test(t) ? Number(t.replace("#", "")) : null;
+    return registros.filter((r) => r.tipo === aba && (!t || (porId !== null ? Number(r.numero) === porId : [loteDe(r), itemDe(r), r.preparadoPorNome].join(" ").toLowerCase().includes(t))))
+      .sort((a, b) => (anoDoCqa(b) || 0) - (anoDoCqa(a) || 0) || (Number(b.numero) || 0) - (Number(a.numero) || 0));
   }, [registros, aba, busca]);
   const comValidade = useMemo(() => registros
     .filter((r) => r.validade && aprovado(r))
@@ -175,6 +188,8 @@ export default function Cqa() {
     .filter(({ s }) => filtro === "todos" || (filtro === "atencao" ? s.chave !== "apto" : s.chave === filtro))
     .filter(({ r }) => !busca.trim() || [loteDe(r), itemDe(r)].join(" ").toLowerCase().includes(busca.trim().toLowerCase()))
     .sort((a, b) => (a.s.dias ?? 9e9) - (b.s.dias ?? 9e9)), [registros, hoje, filtro, busca]);
+  const pagTipo = usePagina(doTipo);
+  const pagValidade = usePagina(comValidade);
 
   if (erro) return <ErroModulo mensagem={erro} aoTentar={carregar} />;
   if (!d) return <CarregandoModulo />;
@@ -188,8 +203,8 @@ export default function Cqa() {
     baixarPlanilha({
       nome: `cqa-${t.formulario.toLowerCase()}-${hoje.slice(0, 4)}`,
       titulo: `MinasLab · ${t.nome} · ${t.formulario} · emitido em ${dataBr(hoje)}`,
-      colunas: [...campos.map((c) => ({ chave: c.k, rotulo: c.r, tipo: "texto" })), { chave: "_sit", rotulo: "Conferência", tipo: "texto" }, { chave: "_por", rotulo: "Registrado por", tipo: "texto" }, { chave: "_conf", rotulo: "Conferido por", tipo: "texto" }],
-      linhas: doTipo.map((r) => ({ ...Object.fromEntries(campos.map((c) => [c.k, valorCampo(c, r)])), _sit: (SITUACAO[r.situacao] || SITUACAO.AGUARDANDO).rotulo, _por: r.preparadoPorNome || r.preparadoPor, _conf: r.conferidoPorNome || "" })),
+      colunas: [{ chave: "_id", rotulo: "ID", tipo: "texto" }, ...campos.map((c) => ({ chave: c.k, rotulo: c.r, tipo: "texto" })), { chave: "_sit", rotulo: "Conferência", tipo: "texto" }, { chave: "_por", rotulo: "Registrado por", tipo: "texto" }, { chave: "_conf", rotulo: "Conferido por", tipo: "texto" }],
+      linhas: [...doTipo].reverse().map((r) => ({ _id: r.numero != null ? `${r.numero}/${anoDoCqa(r) ?? ""}` : "", ...Object.fromEntries(campos.map((c) => [c.k, valorCampo(c, r)])), _sit: (SITUACAO[r.situacao] || SITUACAO.AGUARDANDO).rotulo, _por: r.preparadoPorNome || r.preparadoPor, _conf: r.conferidoPorNome || "" })),
     });
   };
 
@@ -214,7 +229,7 @@ export default function Cqa() {
 
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="flex flex-wrap items-end gap-2">
-          <label className="block"><span className="label">Buscar lote ou nº da amostra</span>
+          <label className="block"><span className="label">Buscar ID, lote ou nº da amostra</span>
             <input className="input h-10 w-64 py-1.5" value={busca} placeholder="MEI PCA 022/2026 ou 4426/2026" onChange={(e) => { setBusca(e.target.value); setPorAmostra(null); }}
               onKeyDown={(e) => { if (e.key === "Enter" && pareceAmostra) { e.preventDefault(); buscarAmostra(); } }} /></label>
           {pareceAmostra && <button type="button" className="btn-outline inline-flex h-10 items-center gap-1.5" onClick={buscarAmostra}><Search size={14} aria-hidden="true" />Lotes usados na amostra</button>}
@@ -227,11 +242,14 @@ export default function Cqa() {
         </div>
         {aba !== "validade" && (
           <div className="flex gap-2">
+            <button type="button" className="btn-outline inline-flex h-10 items-center gap-1.5" disabled={!pagTipo.itens.length} title="Os registros desta página, cada um no formato do formulário"
+              onClick={() => { try { imprimirCqa({ registros: [...pagTipo.itens].reverse(), documentos: d.documentos, impressoPor: d.usuario }); } catch (e) { setAviso({ tipo: "erro", texto: e.message }); } }}><FileText size={15} aria-hidden="true" />PDF da página</button>
             <button type="button" className="btn-outline inline-flex h-10 items-center gap-1.5" disabled={!doTipo.length} onClick={baixar}><Download size={15} aria-hidden="true" />Baixar planilha</button>
             {pode && <button type="button" className="btn-primary inline-flex h-10 items-center gap-1.5" onClick={() => setForm({ tipo: aba, inicial: null })}><Plus size={15} aria-hidden="true" />Novo registro</button>}
           </div>
         )}
       </div>
+      {aba !== "validade" && <p className="text-xs text-slate-500">{tipoPorId(aba)?.titulo} · <b>{textoRev(formDoTipo(aba, d.documentos))}</b></p>}
       {!pode && <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">Você consulta o CQA. Para registrar, a direção precisa marcar você como analista (Microbiologia › Papéis).</p>}
 
       {porAmostra && (
@@ -244,10 +262,11 @@ export default function Cqa() {
             {porAmostra.ids.length ? (
               <div className="overflow-x-auto rounded-lg border bg-white">
                 <table className="w-full text-sm">
-                  <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr>{["Lote", "Registro", "Formulário", "Preparo", "Validade", "Condição"].map((h) => <th key={h} scope="col" className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
+                  <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr>{["ID", "Lote", "Registro", "Formulário", "Preparo", "Validade", "Condição"].map((h) => <th key={h} scope="col" className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
                   <tbody>
                     {registros.filter((r) => porAmostra.ids.includes(r.id)).map((r) => (
                       <tr key={r.id} className="cursor-pointer border-t hover:bg-slate-50" onClick={() => setAberto(r)}>
+                        <td className="px-3 py-2 font-mono text-xs font-semibold tabular-nums text-slate-600">{r.numero ?? "—"}</td>
                         <th scope="row" className="px-3 py-2 text-left font-semibold"><button type="button" className="hover:underline" onClick={(e) => { e.stopPropagation(); setAberto(r); }}>{loteDe(r)}</button></th>
                         <td className="px-3 py-2">{itemDe(r)}</td>
                         <td className="px-3 py-2 text-xs text-slate-500">{tipoPorId(r.tipo)?.formulario}</td>
@@ -267,10 +286,11 @@ export default function Cqa() {
         comValidade.length ? (
           <div className="overflow-x-auto rounded-xl border bg-white">
             <table className="w-full min-w-[720px] text-sm">
-              <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr>{["Lote", "Registro", "Formulário", "Preparo", "Validade", "Situação"].map((h) => <th key={h} scope="col" className="px-3 py-2.5 font-semibold">{h}</th>)}</tr></thead>
+              <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr>{["ID", "Lote", "Registro", "Formulário", "Preparo", "Validade", "Situação"].map((h) => <th key={h} scope="col" className="px-3 py-2.5 font-semibold">{h}</th>)}</tr></thead>
               <tbody>
-                {comValidade.map(({ r }) => (
+                {pagValidade.itens.map(({ r }) => (
                   <tr key={r.id} className="cursor-pointer border-t hover:bg-slate-50" onClick={() => setAberto(r)}>
+                    <td className="px-3 py-2.5 font-mono text-xs font-semibold tabular-nums text-slate-600">{r.numero ?? "—"}</td>
                     <th scope="row" className="px-3 py-2.5 text-left font-semibold"><button type="button" className="hover:underline" onClick={(e) => { e.stopPropagation(); setAberto(r); }}>{loteDe(r)}</button></th>
                     <td className="px-3 py-2.5">{itemDe(r)}</td>
                     <td className="px-3 py-2.5 text-xs text-slate-500">{tipoPorId(r.tipo)?.formulario}</td>
@@ -281,6 +301,7 @@ export default function Cqa() {
                 ))}
               </tbody>
             </table>
+            <Paginacao total={pagValidade.total} pagina={pagValidade.pagina} setPagina={pagValidade.setPagina} porPagina={pagValidade.porPagina} />
           </div>
         ) : <Empty>{registros.length ? "Nenhum lote nessa situação." : "Nenhum registro no CQA ainda. Comece pelos cadastros (Meios e soluções, Água purificada…)."}</Empty>
       ) : doTipo.length ? (
@@ -288,10 +309,11 @@ export default function Cqa() {
           <table className="w-full min-w-[820px] text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr>{colunas(aba).map(([k, h]) => <th key={k} scope="col" className="px-3 py-2.5 font-semibold">{h}</th>)}</tr></thead>
             <tbody>
-              {doTipo.map((r) => {
+              {pagTipo.itens.map((r) => {
                 const st = SITUACAO[r.situacao] || SITUACAO.AGUARDANDO;
                 return (
                   <tr key={r.id} className="cursor-pointer border-t hover:bg-slate-50" onClick={() => setAberto(r)}>
+                    <td className="px-3 py-2.5 font-mono text-xs font-semibold tabular-nums text-slate-600">{r.numero ?? "—"}</td>
                     <th scope="row" className="px-3 py-2.5 text-left font-semibold"><button type="button" className="hover:underline" onClick={(e) => { e.stopPropagation(); setAberto(r); }}>{loteDe(r)}</button></th>
                     <td className="px-3 py-2.5">{itemDe(r)}</td>
                     <td className="px-3 py-2.5">{dataBr(dataDe(r))}</td>
@@ -304,16 +326,18 @@ export default function Cqa() {
               })}
             </tbody>
           </table>
+          <Paginacao total={pagTipo.total} pagina={pagTipo.pagina} setPagina={pagTipo.setPagina} porPagina={pagTipo.porPagina} />
         </div>
       ) : <Empty>{busca ? "Nenhum registro com essa busca." : `Nenhum registro de ${tipoPorId(aba)?.nome.toLowerCase()} ainda.`}</Empty>}
 
       {form && (
-        <FormCqa tipo={form.tipo} inicial={form.inicial} registros={registros} estoque={d.estoque || []} hoje={hoje} aoFechar={() => setForm(null)}
-          aoGravado={(r) => gravado(r, form.inicial ? `Registro ${loteDe(r)} alterado. Volta para conferência.` : `Registro ${loteDe(r)} gravado. Aguardando conferência.`)} />
+        <FormCqa tipo={form.tipo} revisao={textoRev(formDoTipo(form.tipo, d.documentos))} inicial={form.inicial} duplicadoDe={form.duplicadoDe} registros={registros} estoque={d.estoque || []} hoje={hoje} aoFechar={() => setForm(null)}
+          aoGravado={(r) => gravado(r, form.inicial?.id ? `ID ${r.numero} · ${loteDe(r)} alterado. Volta para conferência.` : `ID ${r.numero} · ${loteDe(r)} gravado${form.duplicadoDe ? ` (cópia do ID ${form.duplicadoDe.numero})` : ""}. Aguardando conferência.`)} />
       )}
       {aberto && !form && (
-        <Detalhe r={aberto} sou={d.sou} usuario={d.usuario} hoje={hoje} aoFechar={() => setAberto(null)}
+        <Detalhe r={aberto} sou={d.sou} usuario={d.usuario} hoje={hoje} documentos={d.documentos} aoErro={(texto) => setAviso({ tipo: "erro", texto })} aoFechar={() => setAberto(null)}
           aoEditar={(r) => setForm({ tipo: r.tipo, inicial: r })}
+          aoDuplicar={(r) => { setAba(r.tipo); setForm({ tipo: r.tipo, inicial: duplicarCqa(r, hoje), duplicadoDe: r }); }}
           aoConferido={(r) => gravado(r, `Registro ${loteDe(r)} conferido.`)} />
       )}
     </section>
