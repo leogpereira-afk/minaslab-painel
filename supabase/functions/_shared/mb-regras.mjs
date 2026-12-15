@@ -657,8 +657,18 @@ export function vinculoDoLancamento(l, indice) {
   return { acao: "vincular", campos };
 }
 
-export function filaAmostras(entradas, lancados, { amostrasDe = amostrasDaEntrada, catalogo = CATALOGO } = {}) {
+export function filaAmostras(entradas, lancados, { amostrasDe = amostrasDaEntrada, catalogo = CATALOGO, mostrarLancadas = false } = {}) {
   const feito = new Set((lancados || []).filter((l) => l.parametroFicha).map((l) => `${l.amostra}|${norm(l.parametroFicha)}`));
+  // Amostra SEM ficha: o sistema não sabe quantos ensaios foram pedidos, então ela sai da
+  // fila assim que tem qualquer lançamento (decisão da direção, 15/12/2026). O botão
+  // "ver as já lançadas" traz de volta, com os cadernos que ela já tem.
+  const porAmostra = new Map();
+  for (const l of lancados || []) {
+    const chave = chaveAmostraNum(l.amostra);
+    if (!chave || !l.parametro) continue;
+    if (!porAmostra.has(chave)) porAmostra.set(chave, new Set());
+    porAmostra.get(chave).add(l.parametro);
+  }
   const out = [];
   for (const e of entradas || []) {
     if (e.cancelada || e.descartado || ["SIM", "NA"].includes(e.finalizadoMb)) continue;
@@ -667,7 +677,10 @@ export function filaAmostras(entradas, lancados, { amostrasDe = amostrasDaEntrad
     for (const a of amostrasDe(e)) {
       const params = (a.parametros || []).filter((x) => x.interno !== false);
       if (!(a.parametros || []).length) {
-        out.push({ entradaId: e.id, os: e.os, recebidoEm: e.recebidoEm, matriz, amostra: a, pendentes: [], semParametros: true });
+        const lancadas = porAmostra.get(chaveAmostraNum(a.numero));
+        if (lancadas?.size && !mostrarLancadas) continue;
+        out.push({ entradaId: e.id, os: e.os, recebidoEm: e.recebidoEm, matriz, amostra: a, pendentes: [], semParametros: true,
+          cadernosLancados: [...(lancadas || [])].sort() });
         continue;
       }
       const pendentes = params.map((x) => ({ nome: x.nome, cadernos: cadernosDoParametroDaFicha(x.nome, matriz, catalogo) }))

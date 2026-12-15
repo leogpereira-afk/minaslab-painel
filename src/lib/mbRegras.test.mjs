@@ -755,3 +755,30 @@ test("texto com vários números e o ano no fim é lido inteiro", () => {
   assert.equal(i.get("5352/2026").entradaId, "e1");
   assert.equal(i.get("5353/2026").entradaId, "e1");
 });
+
+test("amostra sem ficha que já tem lançamento sai da fila", () => {
+  const lan = [{ amostra: "00005372/2026", parametro: "agua-ctb" }];
+  assert.equal(filaAmostras([ent("e1", "OS001/2026", "5372/2026")], lan).length, 0);
+});
+
+test("com mostrarLancadas ela volta, marcada com os cadernos lançados", () => {
+  const lan = [{ amostra: "00005372/2026", parametro: "agua-ctb" }];
+  const f = filaAmostras([ent("e1", "OS001/2026", "5372/2026")], lan, { mostrarLancadas: true });
+  assert.equal(f.length, 1);
+  assert.deepEqual(f[0].cadernosLancados, ["agua-ctb"]);
+});
+
+test("amostra sem ficha e sem lançamento continua na fila", () => {
+  const f = filaAmostras([ent("e1", "OS001/2026", "5372/2026")], []);
+  assert.equal(f.length, 1);
+  assert.equal(f[0].semParametros, true);
+});
+
+test("amostra COM ficha continua ensaio a ensaio, mesmo tendo lançamento de outro caderno", () => {
+  const e = [{ id: "e1", os: "OS001/2026", recebidoEm: "2026-03-01T10:00", tipos: ["ÁGUA"],
+    amostrasLista: [{ numero: "5372/2026", codigo: "AM00005372/2026", parametros: [{ nome: "Coliformes Totais" }] }] }];
+  const f = filaAmostras(e, [{ amostra: "00005372/2026", parametro: "agua-ctb" }]);
+  assert.equal(f.length, 1);
+  assert.equal(f[0].semParametros, false);
+  assert.equal(f[0].pendentes[0].nome, "Coliformes Totais");
+});
