@@ -8,7 +8,7 @@ import { Check, Pencil, AlertTriangle, Upload } from "lucide-react";
 import { Segmented, CarregandoModulo, ErroModulo, Modal, Aviso, Empty } from "../../ui.jsx";
 import { Paginacao } from "../qualidade/comum.jsx";
 import { usePagina } from "./paginas.js";
-import { MATRIZES, nomeMatriz, camposDaVersao, combinacoesNmp, conferirVersao } from "../../../../supabase/functions/_shared/mb-regras.mjs";
+import { MATRIZES, nomeMatriz, camposDaVersao, combinacoesNmp, conferirVersao, variantesDa, varianteDe, memoriaCalculo } from "../../../../supabase/functions/_shared/mb-regras.mjs";
 import { lerParametros, salvarVersao, aprovarVersao } from "../../../services/microbiologia.js";
 
 const dataBr = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "—");
@@ -18,7 +18,41 @@ const ROTULO = Object.fromEntries([
   ["fator", "fator do volume"], ["volumeFixo", "volume fixo"], ["maxColonias", "máximo de colônias"], ["volume", "volume inoculado"],
   ["faixaMin", "faixa mínima"], ["faixaMax", "faixa máxima"], ["nmpTubos", "tubos por série"], ["nmpVolumeBase", "diluição da tabela"],
   ["tabelaNmp", "tabela NMP"], ["sensibilidade", "sensibilidade do kit"], ["regraAtipicas", "regra das colônias atípicas"], ["documento", "código do documento"],
+  ["varianteCalculo", "fórmula do cálculo"], ["justificativaCalculo", "justificativa da fórmula"],
 ]);
+
+// Fórmula do cálculo: lista fechada de contas já programadas e testadas. Nunca texto livre —
+// numa auditoria da 17025, expressão digitada à mão é método sem validação.
+function BlocoCalculo({ p, f, setF }) {
+  const lista = variantesDa(p);
+  const v = varianteDe(p, f);
+  if (!lista.length || !v) return null;
+  const exemplo = memoriaCalculo(p, f, v.exemplo || {});
+  return (
+    <fieldset className="rounded-xl border border-slate-200 p-3">
+      <legend className="px-1 text-xs font-bold uppercase tracking-wide text-slate-500">Cálculo</legend>
+      <div className="space-y-3">
+        <label className="block"><span className="label">Fórmula do cálculo</span>
+          <select className="input h-10 py-1.5" value={f.varianteCalculo ?? v.id} onChange={(e) => setF((x) => ({ ...x, varianteCalculo: e.target.value }))}>
+            {lista.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
+          </select>
+          <span className="mt-0.5 block text-[11px] text-slate-500">Trocar aqui muda o cálculo de todo lançamento novo. Os já aprovados ficam como estão.</span>
+        </label>
+        <div className="rounded-lg bg-slate-50 p-3 text-xs">
+          <p className="font-mono text-[13px] text-slate-900">{v.formula}</p>
+          <ul className="mt-1.5 space-y-0.5 text-slate-600">{(v.variaveis || []).map((t) => <li key={t}>• {t}</li>)}</ul>
+          {exemplo && <p className="mt-2 text-slate-700"><span className="font-semibold">Exemplo:</span> <span className="font-mono">{exemplo}</span></p>}
+          <p className="mt-1.5 text-[11px] text-slate-500">Origem: {v.origem}</p>
+        </div>
+        <label className="block"><span className="label">Por que esta fórmula</span>
+          <textarea className="input min-h-[52px] py-2" value={f.justificativaCalculo ?? ""} onChange={(e) => setF((x) => ({ ...x, justificativaCalculo: e.target.value }))}
+            placeholder="Ex.: conta do caderno de análise validado CDA-MB-003 Rev. 01." />
+          <span className="mt-0.5 block text-[11px] text-slate-500">Fica no histórico da versão, para a auditoria.</span>
+        </label>
+      </div>
+    </fieldset>
+  );
+}
 
 // Tabela NMP: uma linha por combinação de tubos positivos. Dá para colar da planilha.
 function TabelaNmp({ tubos, valor, onChange }) {
@@ -66,7 +100,8 @@ function TabelaNmp({ tubos, valor, onChange }) {
 function FormVersao({ item, aoFechar, aoGravado }) {
   const { parametro: p, vigente: v } = item;
   const campos = camposDaVersao(p);
-  const [f, setF] = useState(() => ({ ...v.config }));
+  // Semeia a fórmula resolvida: sem isso, uma versão antiga sem o campo gravaria sem fórmula.
+  const [f, setF] = useState(() => ({ ...v.config, ...(variantesDa(p).length && !v.config?.varianteCalculo ? { varianteCalculo: varianteDe(p, v.config).id } : {}) }));
   const [documento, setDocumento] = useState(v.documento || "");
   const [vigenciaDesde, setVigencia] = useState(new Date().toISOString().slice(0, 10));
   const [mudanca, setMudanca] = useState("");
@@ -89,7 +124,7 @@ function FormVersao({ item, aoFechar, aoGravado }) {
             <input className="input h-10 py-1.5" value={documento} onChange={(e) => setDocumento(e.target.value)} placeholder="CDA-MB-001 Rev. 00" /></label>
           <label className="block"><span className="label">Vigente a partir de *</span>
             <input type="date" className="input h-10 py-1.5" value={vigenciaDesde} onChange={(e) => setVigencia(e.target.value)} /></label>
-          {campos.filter((c) => c.t !== "tabelaNmp").map((c) => (
+          {campos.filter((c) => c.t !== "tabelaNmp" && c.t !== "variante" && c.k !== "justificativaCalculo").map((c) => (
             <label key={c.k} className="block"><span className="label">{c.r}</span>
               {c.t === "opcao"
                 ? <select className="input h-10 py-1.5" value={f[c.k] ?? ""} onChange={(e) => setF((x) => ({ ...x, [c.k]: e.target.value }))}><option value="">Escolha…</option>{c.op.map(([v2, t2]) => <option key={v2} value={v2}>{t2}</option>)}</select>
@@ -99,6 +134,7 @@ function FormVersao({ item, aoFechar, aoGravado }) {
             </label>
           ))}
         </div>
+        <BlocoCalculo p={p} f={f} setF={setF} />
         {tabela && (
           <fieldset className="rounded-xl border border-slate-200 p-3">
             <legend className="px-1 text-xs font-bold uppercase tracking-wide text-slate-500">{tabela.r}</legend>
@@ -128,7 +164,8 @@ function Detalhe({ item, sou, usuario, aoFechar, aoEditar, aoAprovado, aoErro })
     try { aoAprovado(await aprovarVersao(p.id, rascunho.id)); } catch (e) { aoErro(e.message); } finally { setGravando(false); }
   };
   const valor = (c, cfg) => (c.t === "tabelaNmp" ? `${Object.keys(cfg[c.k] || {}).length} de ${combinacoesNmp(Number(cfg.nmpTubos) || 5).length} combinações`
-    : c.t === "opcao" ? ((c.op.find(([x]) => x === cfg[c.k]) || [])[1] ?? "—") : txt(cfg[c.k]));
+    : c.t === "opcao" ? ((c.op.find(([x]) => x === cfg[c.k]) || [])[1] ?? "—")
+      : c.t === "variante" ? (variantesDa(p).find((x) => x.id === cfg[c.k])?.nome ?? "—") : txt(cfg[c.k]));
   return (
     <Modal titulo={`${p.nome} · ${nomeMatriz(p.matriz)}`} aberto aoFechar={aoFechar} largura="max-w-3xl">
       <div className="space-y-3 text-sm">

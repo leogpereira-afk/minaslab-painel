@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { CheckCircle2, AlertTriangle, XCircle, Clock, CircleDashed, X } from "lucide-react";
 import { Modal } from "../../ui.jsx";
 import { agoraLocal, dataHora } from "../../../lib/laboratorioEntradas.js";
-import { calcularTudo, conferir, podeLancar, duplicataDoLancamento, MIN_JUSTIFICATIVA } from "../../../../supabase/functions/_shared/mb-regras.mjs";
+import { calcularTudo, conferir, podeLancar, duplicataDoLancamento, varianteDe, memoriaCalculoTudo, MIN_JUSTIFICATIVA } from "../../../../supabase/functions/_shared/mb-regras.mjs";
 import { lancarResultado, corrigirResultado } from "../../../services/microbiologia.js";
 
 const VAZIO = {
@@ -185,6 +185,8 @@ export default function FormLancamento({ parametro: p, versao, ano, amostras, eq
   };
 
   const resultado = calcularTudo(p, cfg, f);
+  const variante = varianteDe(p, cfg);
+  const memoria = memoriaCalculoTudo(p, cfg, f);
   const itens = conferir(p, cfg, f, ano, { lotesCqa });
   const dup = f.duplicata || p.familia === "ENDOTOXINA" ? duplicataDoLancamento(p, cfg, f) : null;
   const temAlerta = itens.some((i) => i.nivel === "alerta");
@@ -304,6 +306,13 @@ export default function FormLancamento({ parametro: p, versao, ano, amostras, eq
             <p className="text-[11px] uppercase tracking-wide text-slate-500">Resultado calculado</p>
             <p className={`font-display text-2xl font-bold ${resultado.erro ? "text-slate-400" : "text-slate-900"}`}>{resultado.erro ? "—" : resultado.texto}</p>
             {!resultado.erro && cfg.unidade && <p className="text-xs text-slate-500">{cfg.unidade}</p>}
+            {!resultado.erro && memoria && (
+              <details className="mt-1.5">
+                <summary className="cursor-pointer text-xs text-teal-800">ver a conta</summary>
+                <p className="mt-1 font-mono text-[11px] leading-snug text-slate-700">{memoria}</p>
+                <p className="mt-0.5 text-[11px] text-slate-500">{variante?.nome}{variante?.origem ? ` · ${variante.origem}` : ""}</p>
+              </details>
+            )}
             {dup && <p className="mt-1 text-xs text-slate-600">Duplicata: {dup.parecer.toLowerCase()}{dup.rlog !== undefined ? ` · RLog ${dup.rlog.toFixed(3).replace(".", ",")}${dup.limite !== undefined ? ` (limite ${String(dup.limite).replace(".", ",")})` : ""}` : ""}</p>}
           </div>
           <h3 className="text-sm font-semibold text-slate-800">Conferência automática</h3>

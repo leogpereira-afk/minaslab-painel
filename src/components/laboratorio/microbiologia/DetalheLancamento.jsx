@@ -34,6 +34,7 @@ export default function DetalheLancamento({ lancamento: l, parametro: p, unidade
           {l.numero != null && <><dt className="text-slate-500">ID no caderno</dt><dd className="font-semibold">{l.numero}</dd></>}
           <dt className="text-slate-500">OS · amostra</dt><dd>{l.os} · {l.amostra} <span className="text-slate-400">{l.codigoAmostra}</span></dd>
           <dt className="text-slate-500">Resultado</dt><dd className="font-bold">{l.resultado?.texto} {unidade}</dd>
+          {(l.varianteUsada ?? "") && <><dt className="text-slate-500">Cálculo</dt><dd>{l.varianteUsada}{(l.memoria ?? "") ? <span className="mt-0.5 block font-mono text-[11px] text-slate-600">{l.memoria}</span> : null}</dd></>}
           <dt className="text-slate-500">Leituras</dt><dd>{p?.resultados ? p.resultados.map((x, i) => `${x.rotulo}: ${textoLeituras(i === 0 ? l.leituras : l.leiturasExtras?.[x.id])}`).join(" · ") : textoLeituras(l.leituras)}{l.duplicata && l.leiturasDuplicata ? ` · duplicata: ${textoLeituras(l.leiturasDuplicata)}` : ""}</dd>
           {l.provas && Object.keys(l.provas).length > 0 && <><dt className="text-slate-500">Confirmação</dt><dd>{textoProvas(l.provas, p)}</dd></>}
           <dt className="text-slate-500">{l.incubadoEm ? "Incubação → leitura" : "Leitura"}</dt><dd>{l.incubadoEm ? `${dataHora(l.incubadoEm)} → ${dataHora(l.lidoEm)}` : dataHora(l.lidoEm)}</dd>
