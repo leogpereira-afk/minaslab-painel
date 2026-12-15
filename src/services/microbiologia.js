@@ -72,3 +72,19 @@ export async function importarCqa(arquivo, aoProgresso = () => {}) {
   }
   return { registros: finais.length, usos: usos.length };
 }
+
+// Importação dos cadernos de 2026 (só a direção). Manda em partes; nada é sobrescrito.
+export async function importarCadernos(arquivo, aoProgresso = () => {}) {
+  const { lancamentos = [], verificacoes = [] } = arquivo || {};
+  if (!lancamentos.length && !verificacoes.length) throw new Error("Este arquivo não tem lançamentos de caderno para importar.");
+  const partes = [];
+  for (let i = 0; i < lancamentos.length; i += 150) partes.push({ lancamentos: lancamentos.slice(i, i + 150) });
+  for (let i = 0; i < verificacoes.length; i += 200) partes.push({ verificacoes: verificacoes.slice(i, i + 200) });
+  let feitos = 0, comOs = 0;
+  for (const p of partes) {
+    const r = await chamar("mbImportar", p);
+    comOs += r?.comOs || 0;
+    aoProgresso(++feitos, partes.length);
+  }
+  return { lancamentos: lancamentos.length, verificacoes: verificacoes.length, comOs };
+}

@@ -14,11 +14,11 @@
 //                  daqui em diante o vínculo sai ao vivo dos lançamentos dos cadernos
 //
 // Ações: painel · caderno · verificacoes · lancar · corrigir · aprovar · rastreabilidade · papeis / papeisSalvar
-//        · versaoSalvar · versaoAprovar · abrirAno · cqaListar · cqaSalvar · cqaConferir · cqaUso · cqaBuscarAmostra · cqaImportar (direção)
+//        · versaoSalvar · versaoAprovar · abrirAno · cqaListar · cqaSalvar · cqaConferir · cqaUso · cqaBuscarAmostra · cqaImportar · mbImportar (direção)
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
-  CATALOGO, parametroPorId, versaoInicial, calcularTudo, conferir, podeLancar, duplicataDoLancamento,
+  CATALOGO, parametroPorId, versaoInicial, calcularTudo, conferir, limparLancamentoImportado, limparVerificacaoImportada, podeLancar, duplicataDoLancamento,
   filaAmostras, resumoCadernos, titulo, MIN_JUSTIFICATIVA, linhaVerificacao,
 } from "../_shared/mb-regras.mjs";
 import { amostrasDaEntrada } from "../_shared/amostras.mjs";
@@ -251,8 +251,10 @@ Deno.serve(async (req) => {
     if (acao === "verificacoes") {
       const ano = Number(body.ano) || anoAtual();
       const lancs = await lerColecao("mb_lancamentos", (q) => (q as ReturnType<typeof sb.from>).eq("registro->>ano", String(ano)));
-      const linhas = lancs.filter((l) => l.verificacao).map((l) => linhaVerificacao(l, parametroPorId(txt(l.parametro))))
-        .filter((r) => r.tipo).sort((a, b) => txt(b.data).localeCompare(txt(a.data)));
+      const doSistema = lancs.filter((l) => l.verificacao).map((l) => linhaVerificacao(l, parametroPorId(txt(l.parametro)))).filter((r) => r.tipo);
+      // 2026 veio das abas VERIFICAÇÃO das planilhas (importadas uma vez, já com RLog e parecer da planilha)
+      const importadas = ano === 2026 ? await lerColecao("mb_verificacoes_2026") : [];
+      const linhas = [...doSistema, ...importadas].sort((a, b) => txt(b.data).localeCompare(txt(a.data)));
       return json({ ok: true, ano, linhas });
     }
 
@@ -536,6 +538,40 @@ Deno.serve(async (req) => {
 
     // Importação das planilhas do CQA de 2026 (arquivo gerado na migração). Só a direção.
     // Em partes; registro que já existe não é sobrescrito (insert que ignora repetidos).
+    // Importação dos cadernos de 2026 (planilhas CA-MB). Só a direção.
+    // O resultado gravado é o da planilha; a diferença com o cálculo do sistema vem em pendencias.
+    // A OS sai das Entradas de amostras pelo número da amostra.
+    if (acao === "mbImportar") {
+      if (!direcao) return json({ erro: "Só a direção importa os cadernos de 2026.", semPermissao: true }, 403);
+      const lancs = (Array.isArray(body.lancamentos) ? body.lancamentos : []).slice(0, 300).map((r: R) => limparLancamentoImportado(r)).filter(Boolean) as R[];
+      const verifs = (Array.isArray(body.verificacoes) ? body.verificacoes : []).slice(0, 300).map((r: R) => limparVerificacaoImportada(r)).filter(Boolean) as R[];
+      if (!lancs.length && !verifs.length) return json({ erro: "Nada válido para importar nesta parte do arquivo." }, 400);
+      if (lancs.length) {
+        // número da amostra -> { os, entradaId } das Entradas
+        const entradas = await lerColecao("lab_entradas");
+        const porAmostra = new Map<string, R>();
+        for (const e of entradas) {
+          if (e.cancelada || e.descartado) continue;
+          for (const a of amostrasDaEntrada(e) as R[]) {
+            const k = chaveAmostra(a.numero);
+            if (k && !porAmostra.has(k)) porAmostra.set(k, { os: e.os, entradaId: e.id });
+          }
+        }
+        for (const l of lancs) {
+          const e = porAmostra.get(chaveAmostra(l.amostra));
+          if (e) { l.os = txt(e.os); l.entradaId = txt(e.id); }
+        }
+      }
+      const linhas = [
+        ...lancs.map((r) => ({ colecao: "mb_lancamentos", id: txt(r.id), registro: { ...r, lancadoEm: `${txt(r.lidoEm) || "2026-01-01T12:00"}:00.000Z`, importadoEm: agora, importadoPor: usuario }, apagado: false, atualizado_em: agora })),
+        ...verifs.map((r) => ({ colecao: "mb_verificacoes_2026", id: txt(r.id), registro: { ...r, importadoEm: agora, importadoPor: usuario }, apagado: false, atualizado_em: agora })),
+      ];
+      const { error } = await sb.from("ml_registros").upsert(linhas, { onConflict: "colecao,id", ignoreDuplicates: true });
+      if (error) throw error;
+      await auditar(usuario, "MB_IMPORTOU", "mb-importacao-2026", { lancamentos: lancs.length, verificacoes: verifs.length });
+      return json({ ok: true, lancamentos: lancs.length, verificacoes: verifs.length, comOs: lancs.filter((l) => l.os).length });
+    }
+
     if (acao === "cqaImportar") {
       if (!direcao) return json({ erro: "Só a direção importa as planilhas do CQA.", semPermissao: true }, 403);
       const regs = (Array.isArray(body.registros) ? body.registros : []).slice(0, 200).map((r: R) => limparImportado(r)).filter(Boolean) as R[];
