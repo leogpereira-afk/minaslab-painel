@@ -231,12 +231,12 @@ function placasPonderadaPlanilha(cfg, l) {
 
 // Membrana filtrante: (colônias + atípicas confirmadas) ÷ volume × fator.
 // `teto` liga o máximo de colônias do POP-LAB-056; a planilha de 2026 não tem teto.
-function membrana(cfg, l, { teto }) {
+function membrana(cfg, l, { teto, p }) {
   const c = num(l.colonias), v = cfg.volumeFixo ?? num(l.volume);
   if (c === null || c < 0) return erro("Informe o nº de colônias.");
   if (!v || v <= 0) return erro("Informe o volume (mL).");
   let atip = 0;
-  if (num(l.atipicasPresuntivas)) {
+  if (p?.confirmacao === "atipicas" && num(l.atipicasPresuntivas)) {
     const conf = num(l.atipicasConfirmadas), aConf = num(l.atipicasAConfirmar), pres = num(l.atipicasPresuntivas);
     if (conf === null || !aConf || aConf <= 0 || conf > aConf) return erro("Atípicas: informe confirmadas e a confirmar (confirmadas ≤ a confirmar).");
     atip = (conf / aConf) * pres;
@@ -298,11 +298,11 @@ const memPonderada = (cfg, l) => {
   return `(${somaDe(ds2(l))}) ÷ ((${d1.placas.length} + 0,1 × ${n2}) × ${f(d1.fator)}) = ${r.texto}`;
 };
 const ds2 = (l) => lerDiluicoes(l).flatMap((d) => d.placas);
-const memMembrana = (teto) => (cfg, l) => {
-  const r = membrana(cfg, l, { teto });
+const memMembrana = (teto) => (cfg, l, p) => {
+  const r = membrana(cfg, l, { teto, p });
   if (!r.valor || r.maiorQue) return "";
   const v = cfg.volumeFixo ?? num(l.volume);
-  const atip = num(l.atipicasPresuntivas) ? ` + (${num(l.atipicasConfirmadas)} ÷ ${num(l.atipicasAConfirmar)}) × ${num(l.atipicasPresuntivas)}` : "";
+  const atip = p?.confirmacao === "atipicas" && num(l.atipicasPresuntivas) ? ` + (${num(l.atipicasConfirmadas)} ÷ ${num(l.atipicasAConfirmar)}) × ${num(l.atipicasPresuntivas)}` : "";
   return `(${num(l.colonias)}${atip} ÷ ${f(v)}) × ${f(cfg.fator ?? 100)} = ${r.texto}`;
 };
 const memDireta = (cfg, l) => {
@@ -330,8 +330,24 @@ const memNmp = (cfg, l) => {
 export function memoriaCalculo(p, cfg = {}, l = {}) {
   const v = varianteDe(p, cfg);
   if (!v || (cfg.varianteCalculo && !variantesDa(p).some((x) => x.id === cfg.varianteCalculo))) return "";
-  try { return v.memoria(cfg, l) || ""; } catch { return ""; }
+  try { return v.memoria(cfg, l, p) || ""; } catch { return ""; }
 }
+
+// A conta do lançamento inteiro. Em caderno com dois resultados (termotolerantes e E. coli,
+// acidófilas), mostra uma conta por resultado — nunca só a primeira ao lado de um total.
+export function memoriaCalculoTudo(p, cfg = {}, l = {}) {
+  if (!p?.resultados) return memoriaCalculo(p, cfg, l.leituras);
+  const partes = p.resultados.map((x, i) => {
+    const m = memoriaCalculo(p, cfg, i === 0 ? l.leituras : l.leiturasExtras?.[x.id]);
+    return m ? `${x.rotulo}: ${m}` : "";
+  }).filter(Boolean);
+  if (!partes.length) return "";
+  const tudo = calcularTudo(p, cfg, l);
+  return p.soma && !tudo.erro ? `${partes.join(" · ")} · ${tudo.texto}` : partes.join(" · ");
+}
+
+// Campo de texto opcional: ausente, nulo e em branco são a mesma coisa.
+export const igualOpcional = (a, b) => (a ?? "") === (b ?? "");
 
 const DIL2 = [{ fator: 1, placas: [2450, 2453] }, { fator: 0.1, placas: [249, 242] }];
 export const VARIANTES = {
@@ -357,11 +373,11 @@ export const VARIANTES = {
     { id: "planilha2026", nome: "Planilha 2026 · membrana filtrante", padrao: true, origem: "CDA-MB-007 / CDA-MB-015",
       formula: "(colônias ÷ volume filtrado) × fator",
       variaveis: ["colônias = contagem na membrana, mais as atípicas confirmadas", "volume filtrado em mL", "fator = 100 para UFC/100 mL; 1 quando o resultado é por mL ou por placa", "Sem teto de colônias: a planilha de 2026 não trava a contagem"],
-      exemplo: { colonias: 12, volume: 100 }, calc: (cfg, l) => membrana(cfg, l, { teto: false }), memoria: memMembrana(false) },
+      exemplo: { colonias: 12, volume: 100 }, calc: (cfg, l, p) => membrana(cfg, l, { teto: false, p }), memoria: memMembrana(false) },
     { id: "pop056", nome: "POP-LAB-056 · membrana com máximo de colônias", origem: "POP-LAB-052/055/056/059/060",
       formula: "(colônias ÷ volume filtrado) × fator, limitado ao máximo de colônias",
       variaveis: ["Acima do máximo cadastrado o resultado sai como \"> valor\" e estimado"],
-      exemplo: { colonias: 250, volume: 100 }, calc: (cfg, l) => membrana(cfg, l, { teto: true }), memoria: memMembrana(true) },
+      exemplo: { colonias: 250, volume: 100 }, calc: (cfg, l, p) => membrana(cfg, l, { teto: true, p }), memoria: memMembrana(true) },
   ],
   UFC_DIRETA: [
     { id: "planilha2026", nome: "Planilha 2026 · contagem direta", padrao: true, origem: "CDA-MBA-001 / CDA-MBA-002",
@@ -379,13 +395,12 @@ export const VARIANTES = {
 
 // Variante padrão de cada parâmetro: a conta que o caderno dele usava em 2026.
 const PADRAO_DO_PARAMETRO = {
-  "agua-staphylococcus": "coagulase", "alim-staphylococcus": "coagulase",
   "alim-bolores": "placasPonderada", "alim-acidofilas": "placasPonderada", "alim-ecoli-ufc": "placasPonderada",
 };
 export const variantesDa = (p) => VARIANTES[p?.familia] || [];
 export function variantePadrao(p) {
   const lista = variantesDa(p);
-  const id = PADRAO_DO_PARAMETRO[p?.id];
+  const id = p?.confirmacao === "coagulase" ? "coagulase" : PADRAO_DO_PARAMETRO[p?.id];
   return lista.find((v) => v.id === id) || lista.find((v) => v.padrao) || lista[0] || null;
 }
 export function varianteDe(p, cfg = {}) {
@@ -401,7 +416,7 @@ export function calcular(p, cfg, l = {}) {
       return erro(`A fórmula do cálculo "${escolhida}" não existe neste parâmetro. A Qualidade precisa cadastrar de novo.`);
     }
     const v = varianteDe(p, cfg);
-    return v ? v.calc(cfg, l) : erro("Nenhuma fórmula de cálculo cadastrada neste parâmetro.");
+    return v ? v.calc(cfg, l, p) : erro("Nenhuma fórmula de cálculo cadastrada neste parâmetro.");
   }
   switch (p.familia) {
     case "PA": {

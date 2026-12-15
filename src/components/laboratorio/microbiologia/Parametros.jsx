@@ -100,7 +100,8 @@ function TabelaNmp({ tubos, valor, onChange }) {
 function FormVersao({ item, aoFechar, aoGravado }) {
   const { parametro: p, vigente: v } = item;
   const campos = camposDaVersao(p);
-  const [f, setF] = useState(() => ({ ...v.config }));
+  // Semeia a fórmula resolvida: sem isso, uma versão antiga sem o campo gravaria sem fórmula.
+  const [f, setF] = useState(() => ({ ...v.config, ...(variantesDa(p).length && !v.config?.varianteCalculo ? { varianteCalculo: varianteDe(p, v.config).id } : {}) }));
   const [documento, setDocumento] = useState(v.documento || "");
   const [vigenciaDesde, setVigencia] = useState(new Date().toISOString().slice(0, 10));
   const [mudanca, setMudanca] = useState("");

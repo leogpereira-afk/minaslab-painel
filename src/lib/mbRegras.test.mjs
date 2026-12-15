@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   CATALOGO, versaoInicial, calcular, avaliarDuplicata, duplicataDoLancamento, conferir, podeLancar,
   cadernosDoParametroDaFicha, filaAmostras, resumoCadernos, titulo, MATRIZES, tipoVerificacao, linhaVerificacao, VERIFICACOES,
-  variantesDa, variantePadrao, memoriaCalculo,
+  variantesDa, variantePadrao, memoriaCalculo, memoriaCalculoTudo, igualOpcional, calcularTudo as calcularTudo2,
 } from "../../supabase/functions/_shared/mb-regras.mjs";
 
 const par = (id) => CATALOGO.find((p) => p.id === id);
@@ -662,4 +662,44 @@ test("NMP continua pela tabela cadastrada, não pelo texto digitado na planilha"
   // Decisão da spec: aqui vale a tabela do POP-LAB-061, sempre o mesmo valor.
   const r = calcular(par("agua-colif-totais-nmp"), cfg("agua-colif-totais-nmp"), { series: [0, 0, 0], diluicao: 10 });
   assert.equal(r.texto, "< 1,8");
+});
+
+/* ---------------- achados da revisão do branch ---------------- */
+
+test("atípicas só entram na conta nos parâmetros que confirmam atípicas", () => {
+  // agua-ecoli-ufc tem confirmacao null: as colunas de atípicas não podem dobrar o resultado
+  const l = { colonias: 10, volume: 100, atipicasPresuntivas: 20, atipicasConfirmadas: 5, atipicasAConfirmar: 10 };
+  assert.equal(calcular(par("agua-ecoli-ufc"), cfg("agua-ecoli-ufc"), l).valor, 10);
+  // agua-colif-totais-ufc confirma atípicas: 10 + (5 ÷ 10) × 20 = 20
+  assert.equal(calcular(par("agua-colif-totais-ufc"), cfg("agua-colif-totais-ufc"), l).valor, 20);
+});
+
+test("memória de caderno com dois resultados mostra as duas contas, não só a primeira", () => {
+  const p = par("alim-acidofilas");
+  const pl = (a, b) => ({ diluicoes: [{ fator: 0.1, placas: [a, b] }, { fator: 0.01, placas: [0, 0] }] });
+  const l = { leituras: pl(194, 194), leiturasExtras: { l: pl(100, 100) } };
+  const m = memoriaCalculoTudo(p, cfg(p.id), l);
+  assert.match(m, /S\. thermophilus/);
+  assert.match(m, /Lactobacillus/);
+  const total = calcularTudo2(p, cfg(p.id), l);
+  assert.ok(m.includes(total.texto.replace("Total: ", "")), `${m} não termina no total ${total.texto}`);
+});
+
+test("memória de caderno com um resultado só não muda", () => {
+  const p = par("agua-ctb");
+  const l = { leituras: { volume: 1, diluicoes: [{ fator: 1, placas: [2450, 2453] }, { fator: 0.1, placas: [249, 242] }] } };
+  assert.equal(memoriaCalculoTudo(p, cfg(p.id), l), memoriaCalculo(p, cfg(p.id), l.leituras));
+});
+
+test("campo de texto ausente e em branco contam como iguais", () => {
+  assert.equal(igualOpcional(undefined, ""), true);
+  assert.equal(igualOpcional(null, ""), true);
+  assert.equal(igualOpcional("", ""), true);
+  assert.equal(igualOpcional("Planilha 2026", ""), false);
+});
+
+test("quem confirma por coagulase usa a coagulase, mesmo sem estar na lista de ids", () => {
+  const novo = { id: "leite-staphylococcus", matriz: "ALIMENTOS", familia: "UFC_PLACAS", confirmacao: "coagulase" };
+  assert.equal(variantePadrao(novo).id, "coagulase");
+  assert.equal(variantePadrao(par("agua-staphylococcus")).id, "coagulase");
 });

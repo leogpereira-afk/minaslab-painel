@@ -18,7 +18,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
-  CATALOGO, parametroPorId, versaoInicial, calcularTudo, memoriaCalculo, varianteDe, conferir, limparLancamentoImportado, limparVerificacaoImportada, conferirVersao, podeLancar, duplicataDoLancamento,
+  CATALOGO, parametroPorId, versaoInicial, calcularTudo, memoriaCalculoTudo, igualOpcional, varianteDe, conferir, limparLancamentoImportado, limparVerificacaoImportada, conferirVersao, podeLancar, duplicataDoLancamento,
   filaAmostras, resumoCadernos, titulo, MIN_JUSTIFICATIVA, linhaVerificacao,
 } from "../_shared/mb-regras.mjs";
 import { amostrasDaEntrada } from "../_shared/amostras.mjs";
@@ -303,7 +303,7 @@ Deno.serve(async (req) => {
         return json({ erro: erros.length ? erros.join(" ") : "Há alerta na conferência: escreva a justificativa.", conferencia: itens }, 400);
       }
       const resultado = calcularTudo(p, cfg, l);
-      const memoria = memoriaCalculo(p, cfg, (l as R).leituras as R ?? {});
+      const memoria = memoriaCalculoTudo(p, cfg, l as R);
       const varianteUsada = varianteDe(p, cfg)?.nome ?? "";
       const verificacao = duplicataDoLancamento(p, cfg, l);
       const temAlerta = itens.some((i: R) => i.nivel === "alerta");
@@ -319,8 +319,13 @@ Deno.serve(async (req) => {
         return json({ ok: true, lancamento: reg });
       }
       // correção: guarda o valor anterior de cada campo que mudou, volta para aprovação
+      // memoria e varianteUsada são recalculados aqui: comparados como texto opcional, para
+      // correção de lançamento antigo (sem esses campos) não contar como mudança.
       const novos: R = { resultado, memoria, varianteUsada };
-      const mudou = CAMPOS_REVISAO.filter((c) => !igual(antes![c], c in novos ? novos[c] : (l as R)[c]));
+      const TEXTO_OPCIONAL = ["memoria", "varianteUsada"];
+      const mudou = CAMPOS_REVISAO.filter((c) => (TEXTO_OPCIONAL.includes(c)
+        ? !igualOpcional(antes![c] as string, novos[c] as string)
+        : !igual(antes![c], c in novos ? novos[c] : (l as R)[c])));
       if (!mudou.length) return json({ erro: "Nada mudou neste lançamento." }, 400);
       const snapshot = Object.fromEntries(mudou.map((c) => [c, antes![c] ?? null]));
       const reg: R = {

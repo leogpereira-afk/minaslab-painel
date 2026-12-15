@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { CheckCircle2, AlertTriangle, XCircle, Clock, CircleDashed, X } from "lucide-react";
 import { Modal } from "../../ui.jsx";
 import { agoraLocal, dataHora } from "../../../lib/laboratorioEntradas.js";
-import { calcularTudo, conferir, podeLancar, duplicataDoLancamento, varianteDe, memoriaCalculo, MIN_JUSTIFICATIVA } from "../../../../supabase/functions/_shared/mb-regras.mjs";
+import { calcularTudo, conferir, podeLancar, duplicataDoLancamento, varianteDe, memoriaCalculoTudo, MIN_JUSTIFICATIVA } from "../../../../supabase/functions/_shared/mb-regras.mjs";
 import { lancarResultado, corrigirResultado } from "../../../services/microbiologia.js";
 
 const VAZIO = {
@@ -186,7 +186,7 @@ export default function FormLancamento({ parametro: p, versao, ano, amostras, eq
 
   const resultado = calcularTudo(p, cfg, f);
   const variante = varianteDe(p, cfg);
-  const memoria = memoriaCalculo(p, cfg, f.leituras);
+  const memoria = memoriaCalculoTudo(p, cfg, f);
   const itens = conferir(p, cfg, f, ano, { lotesCqa });
   const dup = f.duplicata || p.familia === "ENDOTOXINA" ? duplicataDoLancamento(p, cfg, f) : null;
   const temAlerta = itens.some((i) => i.nivel === "alerta");
