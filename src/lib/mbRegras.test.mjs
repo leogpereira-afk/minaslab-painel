@@ -4,6 +4,7 @@ import {
   CATALOGO, versaoInicial, calcular, avaliarDuplicata, duplicataDoLancamento, conferir, podeLancar,
   cadernosDoParametroDaFicha, filaAmostras, resumoCadernos, titulo, MATRIZES, tipoVerificacao, linhaVerificacao, VERIFICACOES,
   variantesDa, variantePadrao, memoriaCalculo, memoriaCalculoTudo, igualOpcional, calcularTudo as calcularTudo2,
+  indiceAmostras, vinculoDoLancamento,
 } from "../../supabase/functions/_shared/mb-regras.mjs";
 
 const par = (id) => CATALOGO.find((p) => p.id === id);
@@ -702,4 +703,55 @@ test("quem confirma por coagulase usa a coagulase, mesmo sem estar na lista de i
   const novo = { id: "leite-staphylococcus", matriz: "ALIMENTOS", familia: "UFC_PLACAS", confirmacao: "coagulase" };
   assert.equal(variantePadrao(novo).id, "coagulase");
   assert.equal(variantePadrao(par("agua-staphylococcus")).id, "coagulase");
+});
+
+/* ---------------- vínculo dos lançamentos importados com as Entradas ---------------- */
+
+const ent = (id, os, amostras, extra = {}) => ({ id, os, amostras, recebidoEm: "2026-03-01T10:00", tipos: ["ÁGUA"], ...extra });
+
+test("índice casa o número com zeros à esquerda do caderno", () => {
+  const i = indiceAmostras([ent("e1", "OS001/2026", "5372/2026")]);
+  assert.equal(i.get("5372/2026").entradaId, "e1");
+  assert.equal(i.get("5372/2026").codigo, "AM00005372/2026");
+});
+
+test("índice ignora entrada cancelada ou descartada", () => {
+  const i = indiceAmostras([ent("e1", "OS001/2026", "5372/2026", { cancelada: true }), ent("e2", "OS002/2026", "5373/2026", { descartado: true })]);
+  assert.equal(i.size, 0);
+});
+
+test("número em duas entradas ativas fica ambíguo e não vincula", () => {
+  const i = indiceAmostras([ent("e1", "OS001/2026", "5372/2026"), ent("e2", "OS002/2026", "5372/2026")]);
+  assert.equal(i.get("5372/2026"), null);
+  assert.equal(vinculoDoLancamento({ amostra: "00005372/2026" }, i).acao, "ambiguo");
+});
+
+test("lançamento importado recebe entradaId, os e codigoAmostra", () => {
+  const i = indiceAmostras([ent("e1", "OS001/2026", "5372/2026")]);
+  const r = vinculoDoLancamento({ amostra: "00005372/2026", os: "", codigoAmostra: "" }, i);
+  assert.equal(r.acao, "vincular");
+  assert.deepEqual(r.campos, { entradaId: "e1", os: "OS001/2026", codigoAmostra: "AM00005372/2026" });
+});
+
+test("campo já preenchido no lançamento não é sobrescrito", () => {
+  const i = indiceAmostras([ent("e1", "OS001/2026", "5372/2026")]);
+  const r = vinculoDoLancamento({ amostra: "00005372/2026", os: "OS999/2026", codigoAmostra: "" }, i);
+  assert.deepEqual(r.campos, { entradaId: "e1", codigoAmostra: "AM00005372/2026" });
+});
+
+test("lançamento que já tem entradaId não é tocado", () => {
+  const i = indiceAmostras([ent("e1", "OS001/2026", "5372/2026")]);
+  assert.equal(vinculoDoLancamento({ amostra: "00005372/2026", entradaId: "e1" }, i).acao, "jaVinculado");
+});
+
+test("número que não existe em entrada nenhuma fica sem entrada", () => {
+  const i = indiceAmostras([ent("e1", "OS001/2026", "5372/2026")]);
+  assert.equal(vinculoDoLancamento({ amostra: "00009999/2026" }, i).acao, "semEntrada");
+  assert.equal(vinculoDoLancamento({ amostra: "" }, i).acao, "semEntrada");
+});
+
+test("texto com vários números e o ano no fim é lido inteiro", () => {
+  const i = indiceAmostras([ent("e1", "OS001/2026", "5352/5353-2026")]);
+  assert.equal(i.get("5352/2026").entradaId, "e1");
+  assert.equal(i.get("5353/2026").entradaId, "e1");
 });
