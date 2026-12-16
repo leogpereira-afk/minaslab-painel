@@ -14,6 +14,7 @@ import { Card, Empty, Modal } from "../ui.jsx";
 import { listar, salvar, rhBancoListar } from "../../services/dados.js";
 import { baixarPlanilha } from "../../lib/planilha.js";
 import { imprimirFolhaPagamento } from "../../lib/impressao/folhaPagamento.js";
+import { divisorDaCompetencia } from "../../lib/rh/ponto.js";
 import { ymdLocal } from "../../lib/format.js";
 import { lerRelatorioFolha } from "../../lib/rh/folhaContabil.js";
 import { linhasDoPdf } from "../../lib/rh/folhaPdf.js";
@@ -340,7 +341,7 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
           </ul>
         </Card>
       )}
-      <p className="text-xs text-slate-500">Extras = hora extra + ajuda de custo + comissão + bônus + ajustes (passe o mouse para ver a soma; clique na pessoa para o detalhe). Salário proporcional = salário ÷ 30 × dias. HE 50% = horas pagas × (salário ÷ 220) × 1,5; depois de pagar, lance o débito no banco de horas.</p>
+      <p className="text-xs text-slate-500">Extras = hora extra + ajuda de custo + comissão + bônus + ajustes (passe o mouse para ver a soma; clique na pessoa para o detalhe). Salário proporcional = salário ÷ 30 × dias. HE 50% = horas pagas × (salário ÷ {divisorDaCompetencia(competencia)}) × 1,5; depois de pagar, lance o débito no banco de horas.</p>
 
       {fichaAberta && (
         <JanelaPessoa

@@ -9,13 +9,16 @@
 //     lançado no banco de horas, como já diz a Folha de pagamento.
 //
 // A conta é a da Folha de pagamento (regra da Ana, 05/11/2026):
-//   valor = horas do banco × (salário ÷ 220) × 1,5
+//   valor = horas do banco × (salário ÷ divisor) × 1,5 — divisor 220 até 11/2026,
+//   210 desde 12/2026 (jornada de 42h, 16/12/2026)
 // Usar a mesma função (valorHoraExtra) é o que garante que as duas telas digam
 // o mesmo número para a mesma pessoa no mesmo mês.
 
 import { saldoBancoAte, valorHoraExtra, vinculoDe } from "./folhaPagamento.js";
+import { divisorDaCompetencia } from "./ponto.js";
 
-export const DIVISOR_HE = 220;
+/** Divisor da competência: 220 até 11/2026, 210 desde 12/2026 (jornada de 42h). */
+export const divisorHE = (competencia) => divisorDaCompetencia(competencia);
 export const FATOR_HE = 1.5;
 
 const num = (v) => {
@@ -36,15 +39,16 @@ const ativa = (p) => p && p.ativo !== false;
  *  - saldoMin pode ser negativo (deve horas): valor 0, e a tela diz por quê.
  */
 export function linhasHorasExtras({ pessoas = [], competencia, pontoDia = [], movimentos = [] }) {
+  const divisor = divisorHE(competencia);
   return pessoas
     .filter(ativa)
     .map((p) => {
       const salario = num(p.salario);
       const semSalario = !(salario > 0);
       const saldoMin = saldoBancoAte(p.id, competencia, pontoDia, movimentos);
-      const valorHora = semSalario ? null : arred(salario / DIVISOR_HE);
-      const horaExtra = semSalario ? null : arred((salario / DIVISOR_HE) * FATOR_HE);
-      const valor = semSalario ? null : valorHoraExtra(saldoMin, salario, true);
+      const valorHora = semSalario ? null : arred(salario / divisor);
+      const horaExtra = semSalario ? null : arred((salario / divisor) * FATOR_HE);
+      const valor = semSalario ? null : valorHoraExtra(saldoMin, salario, true, competencia);
       return {
         pessoaId: p.id,
         nome: p.nome || "",

@@ -329,6 +329,54 @@ export const JORNADA_PADRAO = [
   { dia: 6, turnos: [] },
 ];
 
+/**
+ * MUDANÇAS DA JORNADA, COM DATA (Ana, 16/12/2026). A escala acima (ou a da
+ * configuração) vale até a véspera da primeira mudança; de cada `desde` em
+ * diante vale a escala da mudança — para o dia que JÁ PASSOU continuar com a
+ * régua do dia em que foi trabalhado. Mudar a escala "de hoje em diante" sem
+ * data reescreveria os meses fechados.
+ *
+ *   até 15/12/2026   seg–qui 08:00–18:00 · sex 08:00–17:00 → 44h · divisor 220
+ *   desde 16/12/2026 seg–qui 08:00–17:30 · sex 08:00–17:00 → 42h · divisor 210
+ *   (almoço 12:00–13:00 nas duas)
+ *
+ * O divisor vale por COMPETÊNCIA (é mensal): desde o mês da mudança — a Ana
+ * pediu 42h "agora", então dezembro/2026 já usa 210.
+ *
+ * A mudança manda sobre a configuração gravada para as datas dela: quem mudar
+ * a escala de novo acrescenta uma linha aqui, com a data.
+ */
+export const MUDANCAS_DA_JORNADA = [
+  {
+    desde: "2026-12-16",
+    divisor: 210,
+    jornada: [
+      { dia: 0, turnos: [] },
+      ...[1, 2, 3, 4].map((dia) => ({ dia, turnos: [{ inicio: "08:00", fim: "12:00" }, { inicio: "13:00", fim: "17:30" }] })),
+      { dia: 5, turnos: TURNOS_SEXTA },
+      { dia: 6, turnos: [] },
+    ],
+  },
+];
+
+/** A mudança que vale na data ("AAAA-MM-DD"), ou null se vale a escala de antes. */
+export function mudancaDaJornadaEm(iso) {
+  const d = String(iso || "").slice(0, 10);
+  let achou = null;
+  for (const m of MUDANCAS_DA_JORNADA) if (d >= m.desde) achou = m;
+  return achou;
+}
+
+/** O divisor mensal da competência: o da mudança vigente no mês, ou o configurado. */
+export function divisorDaCompetencia(competencia, divisorConfigurado) {
+  const c = String(competencia || "").slice(0, 7);
+  let divisor = null;
+  for (const m of MUDANCAS_DA_JORNADA) if (c >= m.desde.slice(0, 7)) divisor = m.divisor;
+  if (divisor !== null) return divisor;
+  const n = Number(divisorConfigurado);
+  return Number.isFinite(n) && n > 0 ? n : DIVISOR_MENSAL_PADRAO;
+}
+
 function normalizarTurnos(bruta) {
   const turnos = [];
   let ignorados = 0;
@@ -471,7 +519,9 @@ export function diaDeDescansoSemanal(iso) {
 export function jornadaDoDia(iso, jornada) {
   const s = diaDaSemanaISO(iso);
   if (s === null) return null;
-  const dia = normalizarJornada(jornada).dias[s];
+  // A escala que vale NA DATA: a da mudança, se houver uma em vigor (MUDANCAS_DA_JORNADA).
+  const mudanca = mudancaDaJornadaEm(iso);
+  const dia = normalizarJornada(mudanca ? mudanca.jornada : jornada).dias[s];
   // Feriado nacional não é dia de trabalho, qualquer que seja a escala.
   return dia && feriadoNacional(iso) ? { ...dia, turnos: [], previstoMin: 0, feriado: true } : dia;
 }

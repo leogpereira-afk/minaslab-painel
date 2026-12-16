@@ -1,13 +1,13 @@
 // PONTO → HORAS EXTRAS A PAGAR. Quanto vale, em dinheiro, o saldo do banco de
 // horas de cada colaborador no fim do mês, pelo salário da ficha.
 // As contas moram em lib/rh/horasExtrasPagar.js (com teste) e são as MESMAS da
-// Folha de pagamento: saldo do banco × (salário ÷ 220) × 1,5.
+// Folha de pagamento: saldo do banco × (salário ÷ divisor do mês) × 1,5.
 // Esta tela só mostra — não dá baixa no banco de horas.
 
 import { useEffect, useMemo, useState } from "react";
 import { Printer } from "lucide-react";
 import { rhBancoListar } from "../../services/dados.js";
-import { linhasHorasExtras, totaisHorasExtras, DIVISOR_HE } from "../../lib/rh/horasExtrasPagar.js";
+import { linhasHorasExtras, totaisHorasExtras, divisorHE } from "../../lib/rh/horasExtrasPagar.js";
 import { moedaCheia, MESES_LONGOS } from "../../lib/format.js";
 import { imprimirHorasExtras } from "../../lib/impressao/horasExtras.js";
 import { Card, Empty } from "../ui.jsx";
@@ -44,7 +44,7 @@ export default function HorasExtrasPagar({ pessoas = [], pontoDia = [], competen
 
   // Folha própria em A4 horizontal, com a logo (lib/impressao/horasExtras.js).
   const imprimir = () => {
-    try { imprimirHorasExtras({ linhas, totais: t, mes: rotuloMes(competencia), divisor: DIVISOR_HE }); }
+    try { imprimirHorasExtras({ linhas, totais: t, mes: rotuloMes(competencia), divisor: divisorHE(competencia) }); }
     catch (e) { setErro(e.message); }
   };
 
@@ -116,7 +116,7 @@ export default function HorasExtrasPagar({ pessoas = [], pontoDia = [], competen
       )}
 
       <p className="mt-3 text-xs text-slate-500">
-        Conta: saldo do banco × (salário ÷ {DIVISOR_HE}) × 1,5 — a mesma da Folha de pagamento. Saldo negativo não gera valor.
+        Conta: saldo do banco × (salário ÷ {divisorHE(competencia)}) × 1,5 — a mesma da Folha de pagamento. Saldo negativo não gera valor.
         {t.semSalario > 0 && ` ${t.semSalario} ${t.semSalario === 1 ? "colaborador está" : "colaboradores estão"} sem salário na ficha e fica${t.semSalario === 1 ? "" : "m"} fora do total.`}
         {" "}Esta tela não dá baixa no banco: depois de pagar, lance o débito das horas pagas no banco de horas do colaborador.
       </p>

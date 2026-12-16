@@ -170,7 +170,7 @@ import { baixarPlanilha } from "../../lib/planilha.js";
 import {
   ADICIONAIS_HE, apuracaoDoRelogio, apurarCompetencia, atrasoDoDia, ausenciaDoDia,
   calcularFechamento, cfgDoPonto, competenciaDe, descreverJornada, diferencaDoCalculo,
-  divisorDaJornada, duracaoCampo, duracaoTexto, horasDecimais, jornadaParaCfg,
+  divisorDaCompetencia, divisorDaJornada, duracaoCampo, duracaoTexto, horasDecimais, jornadaParaCfg,
   minutosDaDuracao, minutosDoDia, minutosEntre, minutosPrevistosDoMes,
   minutosTrabalhados, normalizarJornada, origemDoLancamento,
   FATOR_HE_DOBRA, NOMES_DIA_SEMANA, TIPOS_AUSENCIA, TOLERANCIA_DIA_MIN, TOLERANCIA_MARCACAO_MIN,
@@ -2039,6 +2039,10 @@ function FormParametros({ form, setForm, salvando, aoSalvar, aoFechar }) {
             onde olhar para descobrir. */}
         <div>
           <span className="label">Jornada da casa</span>
+          <p className="mb-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
+            Mudança com data: desde 16/12/2026 vale segunda a quinta 08:00–17:30 e sexta 08:00–17:00 (42h por
+            semana, divisor 210 desde dezembro/2026). A escala abaixo vale para os dias até 15/12/2026.
+          </p>
           {form.jornadaEditavel ? (
             <>
               <div aria-hidden="true" className="hidden gap-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400 sm:grid sm:grid-cols-[5.5rem_repeat(4,minmax(0,1fr))_4.5rem]">
@@ -2450,7 +2454,7 @@ export default function AbaPonto({
       const conta = reg
         ? calcularFechamento({
             salario: salarioDaConta(reg, pessoa),
-            divisor: reg.divisor || cfg.divisor,
+            divisor: reg.divisor || divisorDaCompetencia(competencia, cfg.divisor),
             fator: reg.fatorHoraExtra || cfg.fatorHoraExtra,
             // Registro antigo não carimbou o fator da dobra, e não precisa: a
             // dobra é a dobra (+100%), não é escolha de acordo coletivo.
@@ -2470,7 +2474,7 @@ export default function AbaPonto({
           })
         : calcularFechamento({
             salario: pessoa.salario,
-            divisor: cfg.divisor,
+            divisor: divisorDaCompetencia(competencia, cfg.divisor),
             fator: cfg.fatorHoraExtra,
             percentualNoturno: cfg.percentualNoturno,
             horasExtrasMin: apuracao.extrasMin || 0,
@@ -2640,7 +2644,7 @@ export default function AbaPonto({
       // O salário do MOMENTO da conta: registro gravado mantém o que foi
       // carimbado; lançamento novo pega o da ficha.
       salario: salarioDaConta(reg, l.pessoa),
-      divisor: reg?.divisor || cfg.divisor,
+      divisor: reg?.divisor || divisorDaCompetencia(competencia, cfg.divisor),
       percentualNoturno:
         reg?.percentualNoturno === undefined || reg?.percentualNoturno === null
           ? cfg.percentualNoturno
