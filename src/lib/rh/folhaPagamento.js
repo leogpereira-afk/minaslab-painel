@@ -10,7 +10,8 @@
 // pegar a pessoa errada; aqui a pessoa é a ficha, e todo ajuste leva motivo.
 //
 // Regras confirmadas pela Ana (05/11/2026):
-//   · HE 50% = horas do banco × (salário ÷ 220) × 1,5, só quando liberada no mês;
+//   · HE 50% = horas do banco × (salário ÷ divisor) × 1,5, só quando liberada no mês;
+//     divisor 220 até 11/2026 e 210 desde 12/2026 (jornada de 42h, Ana 16/12/2026);
 //   · encargos: CLT = salário × 1,7; contrato e pró-labore sem encargos;
 //     sem encargos (01/12/2026): marcado no mês (registro.semEncargos) ou sempre (ficha.semEncargos),
 //     o "com encargos" do CLT vira o salário do mês;
@@ -22,6 +23,7 @@
 
 import { coletasDaPessoa } from "./coletasComissao.js";
 import { saldoDoDia } from "./folhaMensal.js";
+import { divisorDaCompetencia } from "./ponto.js";
 import { casarPessoa } from "./folhaContabil.js";
 import { mesDaFolha, pagamentosDeComissao } from "../recibosComissao.js";
 
@@ -83,11 +85,12 @@ export function saldoBancoAte(pessoaId, competencia, pontoDia = [], movimentos =
 export const diasTrabalhados = (pessoaId, competencia, pontoDia = []) =>
   new Set(pontoDia.filter((d) => d.pessoaId === pessoaId && String(d.data || "").startsWith(competencia) && d.entrada).map((d) => d.data)).size;
 
-/** Hora extra 50% do banco: só saldo positivo e só quando liberada. */
-export function valorHoraExtra(saldoMin, salario, liberada) {
+/** Hora extra 50% do banco: só saldo positivo e só quando liberada.
+ *  Divisor da competência: 220 até 11/2026, 210 desde 12/2026 (jornada de 42h). */
+export function valorHoraExtra(saldoMin, salario, liberada, competencia) {
   const s = num(salario);
   if (!liberada || !s || !(saldoMin > 0)) return 0;
-  return arred((saldoMin / 60) * (s / 220) * 1.5);
+  return arred((saldoMin / 60) * (s / divisorDaCompetencia(competencia)) * 1.5);
 }
 
 /** Minutos que vão ser pagos: o que foi escolhido na janela (nunca mais que o saldo), ou o saldo inteiro. */
@@ -174,7 +177,7 @@ export function linhaDaFolha({ ficha, competencia, registro = {}, mes = {}, pont
   const ehClt = vinculo === "CLT";
   const bancoMin = ehClt ? saldoBancoAte(ficha.id, competencia, pontoDia, movimentos) : null;
   const heMin = ehClt ? minutosAPagar(bancoMin, registro) : 0;
-  const he = ehClt ? valorHoraExtra(heMin, salario, heMin > 0) : 0;
+  const he = ehClt ? valorHoraExtra(heMin, salario, heMin > 0, competencia) : 0;
   const dias = diasTrabalhados(ficha.id, competencia, pontoDia);
   const ajudaCalculada = ajudaDeCusto(ficha, mes.gasolina, dias);
   // Valor fixo do mês, quando alguém digitou na janela, vale no lugar da conta por km.

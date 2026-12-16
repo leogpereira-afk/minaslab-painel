@@ -24,7 +24,7 @@
 // as horas pagas. Um atestado lançado no painel, num dia sem batida, chega com 0, e
 // com previsto cheio viraria −8h de falta.
 
-import { ausenciaDoDia, diaDeFeriado, minutosTrabalhados } from "./ponto.js";
+import { JORNADA_PADRAO, ausenciaDoDia, diaDeFeriado, minutosPrevistosDoDia, minutosTrabalhados } from "./ponto.js";
 
 /* Horas do dia na folha: PELAS BATIDAS (entrada→saída menos o almoço registrado),
    a mesma conta do Fechamento (ponto.js, apurarCompetencia) e do Período.
@@ -56,15 +56,17 @@ export function ehFeriado(d) {
 /* O dia "cheio" da escala, sem olhar ausência (é o que o abono cobre): a MESMA
    escala do Jibble e do Fechamento (JORNADA_PADRAO): 08:00–18:00 de segunda a
    quinta e 08:00–17:00 na sexta, com 1h de almoço fora do trabalho = 9h líquidas
-   de segunda a quinta e 8h na sexta (44h na semana).
+   de segunda a quinta e 8h na sexta (44h na semana). Desde 16/12/2026, segunda a
+   quinta 08:00–17:30 = 8h30 (42h na semana) — MUDANCAS_DA_JORNADA, em ponto.js.
    Até 04/11/2026 a folha usava 8h/7h. Era 1h a menos que a escala, e isso só
    "fechava" porque o Jibble também tirava 1h a mais de cada dia (dedução
    automática somada ao almoço batido). Com a folha pelas batidas e a dedução
    removida do Jibble, o previsto volta a ser o da escala. */
 export function previstoCheio(d) {
   if (ehFeriado(d)) return 0;
-  const dia = new Date(String(d?.data || "") + "T12:00:00").getDay();
-  return dia >= 1 && dia <= 4 ? 540 : dia === 5 ? 480 : 0;
+  // A escala da DATA (ponto.js, jornadaDoDia): 9h/8h até 15/12/2026 e
+  // 8h30/8h desde 16/12/2026 (MUDANCAS_DA_JORNADA).
+  return minutosPrevistosDoDia(String(d?.data || ""), JORNADA_PADRAO) ?? 0;
 }
 
 /* O previsto que a folha mostra: zero no dia abonado e no feriado. */
