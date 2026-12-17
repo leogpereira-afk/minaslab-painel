@@ -685,7 +685,7 @@ export default function NotasFiscais() {
                           XML
                         </button>
                       )}
-                      {x.pdf_url ? (
+                      {x.pdf_url && !(x.status_fiscal === "CANCELADA" && !/-cancelada\.pdf$/.test(x.pdf_url)) ? (
                         <button
                           className="btn-ghost h-8 px-2 text-xs"
                           onClick={() =>
@@ -705,7 +705,7 @@ export default function NotasFiscais() {
                           onClick={() => gerarPdf(x)}
                         >
                           <FileText size={14} />
-                          {gerandoPdf === x.id ? "Gerando..." : "Gerar PDF"}
+                          {gerandoPdf === x.id ? "Gerando..." : x.status_fiscal === "CANCELADA" ? "Gerar PDF cancelada" : "Gerar PDF"}
                         </button>
                       ) : x.origem === "OMIE" ? (
                         <span className="rounded-full bg-sky-50 px-2 py-1 text-xs font-semibold text-sky-700">
