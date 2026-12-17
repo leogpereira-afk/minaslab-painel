@@ -12,9 +12,12 @@ import {
   Upload,
   X,
   RefreshCw,
+  XCircle,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { PageTitle } from "../components/ui.jsx";
+import { ehDirecao, getSessao } from "../lib/sessao.js";
+import { podeAbrirRotaFinanceiro } from "../lib/rotasFinanceiro.js";
 import {
   LinhaFiltrosColuna,
   ResumoFiltrosColuna,
@@ -771,6 +774,17 @@ export default function NotasFiscais() {
           <div className="space-y-5">
             <DetalheNotaCorpo detalhe={detalhe} />
             <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
+              {String(detalhe.status_fiscal || "").toUpperCase() === "AUTORIZADA" &&
+                String(detalhe.origem || "").toUpperCase() === "NFSE_NACIONAL" &&
+                (ehDirecao() || podeAbrirRotaFinanceiro("/financas/notas-fiscais/cancelar", getSessao()?.paginas_consulta || [])) && (
+                <button
+                  className="btn-outline mr-auto border-red-200 text-red-700 hover:bg-red-50"
+                  onClick={() => navigate(`/financas/notas-fiscais/cancelar?nota=${encodeURIComponent(detalhe.id)}`)}
+                >
+                  <XCircle size={15} />
+                  Cancelar NFS-e
+                </button>
+              )}
               {detalhe.xml_url && (
                 <button
                   className="btn-outline"

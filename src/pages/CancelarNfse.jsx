@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Ban, Search, X } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { PageTitle } from "../components/ui.jsx";
 import { finNfseListar, finNfseCancelarProducao } from "../services/financeiro.js";
 const moeda=v=>Number(v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const dataBR=v=>{const p=String(v||"").slice(0,10).split("-");return p.length===3?`${p[2]}/${p[1]}/${p[0]}`:"—"};
 export default function CancelarNfse(){
  const nav=useNavigate(),[itens,setItens]=useState([]),[busca,setBusca]=useState(""),[sel,setSel]=useState(null),[codigo,setCodigo]=useState("1"),[motivo,setMotivo]=useState(""),[erro,setErro]=useState(""),[ok,setOk]=useState(""),[enviando,setEnviando]=useState(false);
- async function carregar(){try{setErro("");setItens(await finNfseListar())}catch(e){setErro(e.message)}} useEffect(()=>{carregar()},[]);
+ const [params]=useSearchParams(),notaLink=params.get("nota");
+ // Vindo do detalhe da nota (Notas fiscais → abrir nota → Cancelar), já abre a janela dela.
+ async function carregar(){try{setErro("");const lst=await finNfseListar();setItens(lst);const alvo=notaLink&&lst.find(x=>String(x.id)===notaLink);if(alvo&&alvo.status_fiscal==="AUTORIZADA")abrir(alvo)}catch(e){setErro(e.message)}} useEffect(()=>{carregar()},[]);
  const lista=useMemo(()=>{const t=busca.toLowerCase().trim();return itens.filter(x=>["AUTORIZADA","CANCELADA"].includes(String(x.status_fiscal||""))&&(!t||`${x.numero_nf||""} ${x.nome_destinatario||""} ${x.cnpj_destinatario||""} ${x.chave_acesso||""}`.toLowerCase().includes(t)))},[itens,busca]);
  function abrir(x){if(x.status_fiscal!=="AUTORIZADA")return;setSel(x);setCodigo("1");setMotivo("");setErro("");setOk("")}
  async function cancelar(e){e.preventDefault();if(!sel)return;setErro("");setOk("");if(motivo.trim().length<15){setErro("Informe um motivo com pelo menos 15 caracteres.");return}if(!confirm(`CONFIRMA O CANCELAMENTO FISCAL da NFS-e ${sel.numero_nf}?\n\nEsta ação será enviada à NFS-e Nacional e não poderá ser desfeita pelo sistema.`))return;setEnviando(true);try{const r=await finNfseCancelarProducao(sel.id,codigo,motivo.trim());setOk(`NFS-e ${r.numeroNf||sel.numero_nf} cancelada no Sistema Nacional.`);setSel(null);await carregar()}catch(e){setErro(e.message)}finally{setEnviando(false)}}
