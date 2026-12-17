@@ -12,7 +12,7 @@ const horas = (min) => {
   return `${min < 0 ? "−" : "+"}${String(Math.floor(a / 60)).padStart(2, "0")}h${String(a % 60).padStart(2, "0")}`;
 };
 
-export function htmlFolhaPagamento({ linhas = [], totais, mes, impressoPor }) {
+export function htmlFolhaPagamento({ linhas = [], totais, mes, impressoPor, com13 = false }) {
   const agora = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
   const logoUrl = new URL(logo, window.location.href).href;
   const titulo = `Folha de pagamento — ${mes}`;
@@ -26,6 +26,7 @@ export function htmlFolhaPagamento({ linhas = [], totais, mes, impressoPor }) {
     <td class="n">${esc(n2(l.pagarMLab))}</td>
     <td class="n forte">${esc(n2(l.total))}</td>
     <td class="n">${esc(n2(l.comEncargos))}${l.vinculo === "CLT" && l.semEncargos ? `<div class="det">sem encargos</div>` : ""}</td>
+    ${com13 ? `<td class="n">${l.decimoTerceiro === null || l.decimoTerceiro === undefined ? "—" : esc(n2(l.decimoTerceiro))}</td>` : ""}
   </tr>`).join("");
   const rodape = `MinasLab · ${titulo} · impresso em ${agora}${impressoPor ? ` por ${impressoPor}` : ""}`.replace(/"/g, "'");
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title>
@@ -57,11 +58,11 @@ tfoot td { font-weight: bold; background: #f2f2f2; }
 <div class="topo"><img src="${esc(logoUrl)}" alt="MinasLab"><div><h1>Folha de pagamento</h1><p>${esc(mes)}</p></div>
 <div class="dir">${totais.pessoas} ${totais.pessoas === 1 ? "colaborador" : "colaboradores"}<br>emitida em ${esc(agora)}</div></div>
 <table>
-<thead><tr><th>Colaborador</th><th class="n">Salário</th><th>Vínculo</th><th class="n">Banco de horas</th><th class="n">Extras</th><th class="n">Total MinasLab</th><th class="n">Pagar M Lab</th><th class="n">Total</th><th class="n">Com encargos</th></tr></thead>
-<tbody>${corpo || `<tr><td colspan="9">Nenhum colaborador.</td></tr>`}</tbody>
-<tfoot><tr><td>Total da folha</td><td class="n">${esc(n2(totais.salario))}</td><td></td><td></td><td class="n">${esc(n2(totais.extras))}</td><td class="n">${esc(n2(totais.totalMinasLab))}</td><td class="n">${esc(n2(totais.pagarMLab))}</td><td class="n">${esc(n2(totais.total))}</td><td class="n">${esc(n2(totais.comEncargos))}</td></tr></tfoot>
+<thead><tr><th>Colaborador</th><th class="n">Salário</th><th>Vínculo</th><th class="n">Banco de horas</th><th class="n">Extras</th><th class="n">Total MinasLab</th><th class="n">Pagar M Lab</th><th class="n">Total</th><th class="n">Com encargos</th>${com13 ? `<th class="n">13º (líquido)</th>` : ""}</tr></thead>
+<tbody>${corpo || `<tr><td colspan="${com13 ? 10 : 9}">Nenhum colaborador.</td></tr>`}</tbody>
+<tfoot><tr><td>Total da folha</td><td class="n">${esc(n2(totais.salario))}</td><td></td><td></td><td class="n">${esc(n2(totais.extras))}</td><td class="n">${esc(n2(totais.totalMinasLab))}</td><td class="n">${esc(n2(totais.pagarMLab))}</td><td class="n">${esc(n2(totais.total))}</td><td class="n">${esc(n2(totais.comEncargos))}</td>${com13 ? `<td class="n">${esc(n2(totais.decimoTerceiro))}</td>` : ""}</tr></tfoot>
 </table>
-<p class="nota">Valores em R$. Extras = hora extra + ajuda de custo + comissão + bônus + ajustes. Com encargos = só a folha, sem os extras (CLT: salário do mês × 1,7; contrato e pró-labore: o salário).${totais.fora ? ` ${totais.fora} fora da folha do mês, não ${totais.fora === 1 ? "entra" : "entram"} nos totais.` : ""}</p>
+<p class="nota">Valores em R$. Extras = hora extra + ajuda de custo + comissão + bônus + ajustes. Com encargos = só a folha, sem os extras (CLT: salário do mês × 1,7; contrato e pró-labore: o salário).${com13 ? " 13º = líquido do 13º salário, fora do Total." : ""}${totais.fora ? ` ${totais.fora} fora da folha do mês, não ${totais.fora === 1 ? "entra" : "entram"} nos totais.` : ""}</p>
 </body></html>`;
 }
 

@@ -162,16 +162,18 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
         for (const [pessoaId, h] of Object.entries(porPessoa)) {
           const id = idDaLinha(comp, pessoaId);
           const reg = regPorId.get(id) || { id, tipo: "pessoa", competencia: comp, pessoaId, pessoaNome: fichasAtuais.get(pessoaId)?.nome || h.nome };
-          const atual = reg.holerites?.[codigo];
+          // 13º salário vai para o próprio lugar, sem tocar no holerite do mês (17/12/2026).
+          const campo = rel.decimoTerceiro ? "decimoTerceiro" : "holerites";
+          const atual = reg[campo]?.[codigo];
           // Líquidos depois de Eventos não apaga o detalhe: só confere o líquido.
           const novo = rel.tipo === "liquidos" && atual?.tipoRelatorio === "eventos"
             ? { ...atual, liquidoRelacao: h.liquido, confere: atual.confere !== false && Math.abs((atual.liquido ?? h.liquido) - h.liquido) < 0.05 }
             : { ...h, arquivo: arquivo.name, importadoEm: agora };
-          await gravarRegistro({ ...reg, holerites: { ...(reg.holerites || {}), [codigo]: novo } });
+          await gravarRegistro({ ...reg, [campo]: { ...(reg[campo] || {}), [codigo]: novo } });
           // ALIMENTA A FICHA: cadastro na folha, empresa que paga e salário de mês cheio.
           const ficha = fichasAtuais.get(pessoaId);
           const { campos, mudancas } = camposDaFichaPeloHolerite(ficha, novo, codigo);
-          if (ficha && Object.keys(campos).length) {
+          if (ficha && !rel.decimoTerceiro && Object.keys(campos).length) {
             try {
               const g = await gravarFicha(ficha, campos);
               fichasAtuais.set(pessoaId, g);
@@ -180,8 +182,8 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
           }
         }
         const m = registroDoMes(comp);
-        await gravarRegistro({ ...m, importacoes: [...(m.importacoes || []), { arquivo: arquivo.name, tipo: rel.tipo, empresa: rel.empresa.nome, codigo, pessoas: Object.keys(porPessoa).length, naoEncontrados, fichasAtualizadas: fichaMudou.length, em: agora }] });
-        resumo.push(`${arquivo.name}: ${Object.keys(porPessoa).length} pessoa(s) de ${rel.empresa.nome || "empresa"} em ${rotuloMes(comp)}${naoEncontrados.length ? ` — sem ficha no RH: ${naoEncontrados.join(", ")}` : ""}.`);
+        await gravarRegistro({ ...m, importacoes: [...(m.importacoes || []), { arquivo: arquivo.name, tipo: rel.tipo, decimoTerceiro: rel.decimoTerceiro, empresa: rel.empresa.nome, codigo, pessoas: Object.keys(porPessoa).length, naoEncontrados, fichasAtualizadas: fichaMudou.length, em: agora }] });
+        resumo.push(`${arquivo.name}${rel.decimoTerceiro ? " (13º salário)" : ""}: ${Object.keys(porPessoa).length} pessoa(s) de ${rel.empresa.nome || "empresa"} em ${rotuloMes(comp)}${naoEncontrados.length ? ` — sem ficha no RH: ${naoEncontrados.join(", ")}` : ""}.`);
       }
       setCompetencia(compFinal);
       setAviso?.({ tipo: "ok", texto: [...resumo, fichaMudou.length ? `Fichas atualizadas — ${fichaMudou.join("; ")}.` : ""].filter(Boolean).join(" ") });
@@ -192,7 +194,7 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
 
   // Relatório do mês em A4 horizontal com a logo (lib/impressao/folhaPagamento.js).
   function imprimir() {
-    try { imprimirFolhaPagamento({ linhas: naFolha, totais: t, mes: rotuloMes(competencia) }); }
+    try { imprimirFolhaPagamento({ linhas: naFolha, totais: t, mes: rotuloMes(competencia), com13: naFolha.some((l) => l.decimoTerceiro !== null) }); }
     catch (ex) { setAviso?.({ tipo: "erro", texto: ex.message }); }
   }
 
@@ -208,10 +210,11 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
         { chave: "bonus", rotulo: "Bônus", tipo: "dinheiro" }, { chave: "ajustes", rotulo: "Ajustes", tipo: "dinheiro" }, { chave: "extras", rotulo: "Total de extras", tipo: "dinheiro" }, { chave: "motivos", rotulo: "Motivos (bônus, comissão manual, ajustes)" },
         { chave: "totalMinasLab", rotulo: "Total MinasLab", tipo: "dinheiro" }, { chave: "pagarMLab", rotulo: "Pagar pela M Lab", tipo: "dinheiro" },
         { chave: "total", rotulo: "Total geral", tipo: "dinheiro" }, { chave: "comEncargos", rotulo: "Total com encargos", tipo: "dinheiro" },
+        ...(naFolha.some((l) => l.decimoTerceiro !== null) ? [{ chave: "decimoTerceiro", rotulo: "13º salário (líquido, fora do total)", tipo: "dinheiro" }] : []),
         { chave: "holerite", rotulo: "Holerite" }, { chave: "lancamento", rotulo: "Lançamento" },
       ],
       linhas: [...naFolha.map((l) => ({
-        ...l, liquido: l.liquidoHolerite ?? "", dias: l.diasPagar ?? 30, banco: l.bancoMin === null ? "" : horas(l.bancoMin), hePagas: l.heMin ? hhmm(l.heMin) : "",
+        ...l, decimoTerceiro: l.decimoTerceiro ?? "", liquido: l.liquidoHolerite ?? "", dias: l.diasPagar ?? 30, banco: l.bancoMin === null ? "" : horas(l.bancoMin), hePagas: l.heMin ? hhmm(l.heMin) : "",
         motivos: [...l.bonusLista.map((a) => `bônus ${n2(a.valor)} ${a.motivo}`), ...l.comissaoManualLista.map((a) => `comissão ${n2(a.valor)} ${a.motivo}`), ...l.ajustesLista.map((a) => `ajuste ${n2(a.valor)} ${a.motivo}`)].join("; "),
         holerite: [SITUACAO[l.holerite.situacao][0], ...l.holerite.avisos].join(" — "),
         lancamento: l.concluido ? "Concluído" : "Pendente",
@@ -226,7 +229,10 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
   const divergentes = naFolha.filter((l) => l.holerite.avisos.length);
   const ultimaImport = (mes?.importacoes || []).at(-1);
   // Extras = hora extra + ajuda de custo + comissão + bônus + ajustes. O detalhe fica na janela da pessoa.
-  const COLS = ["Colaborador", "Vínculo", "Paga", "Salário", "Líquido holerite", "Banco de horas", "Extras", "Total MinasLab", "Pagar M Lab", "Total", "Com encargos", "Holerite", "Lançamento", ""];
+  // 13º salário: coluna própria só quando o mês tem o relatório do 13º; fica FORA do Total (Ana, 17/12/2026).
+  const tem13 = naFolha.some((l) => l.decimoTerceiro !== null);
+  const COLS = ["Colaborador", "Vínculo", "Paga", "Salário", "Líquido holerite", "Banco de horas", "Extras", "Total MinasLab", "Pagar M Lab", "Total", "Com encargos", ...(tem13 ? ["13º (líquido)"] : []), "Holerite", "Lançamento", ""];
+  const ultimaNumerica = tem13 ? 11 : 10;
   const composicao = (l) => [["Hora extra", l.he], ["Ajuda de custo", l.ajuda], ["Comissão", l.comissao], ["Bônus", l.bonus], ["Ajustes", l.ajustes]].filter(([, v]) => v).map(([r, v]) => `${r} ${n2(v)}`).join(" · ");
 
   return (
@@ -287,7 +293,7 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1100px] text-sm">
               <thead className="bg-slate-50 text-left text-xs text-slate-600">
-                <tr>{COLS.map((h, i) => <th key={h || i} className={clsx("px-2 py-2.5 font-semibold", i >= 3 && i <= 10 && "text-right")}>{h}</th>)}</tr>
+                <tr>{COLS.map((h, i) => <th key={h || i} className={clsx("px-2 py-2.5 font-semibold", i >= 3 && i <= ultimaNumerica && "text-right")}>{h}</th>)}</tr>
               </thead>
               <tbody>
                 {naFolha.map((l) => {
@@ -305,6 +311,7 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
                       <td className="px-2 py-2 text-right tabular-nums">{valorOuVazio(l.pagarMLab)}</td>
                       <td className="px-2 py-2 text-right font-semibold tabular-nums">{n2(l.total)}</td>
                       <td className="px-2 py-2 text-right tabular-nums">{n2(l.comEncargos)}{l.vinculo === "CLT" && l.semEncargos && <span className="block text-[11px] text-amber-700">sem encargos</span>}</td>
+                      {tem13 && <td className="px-2 py-2 text-right tabular-nums">{l.decimoTerceiro === null ? vazio() : n2(l.decimoTerceiro)}{l.decimoTerceiroLeitura && <span className="block text-[11px] text-amber-700">conferir leitura</span>}</td>}
                       <td className="px-2 py-2">{l.holerite.situacao === "nao_se_aplica" ? <span className="text-xs text-slate-500">não se aplica</span> : <span className={clsx("rounded-full px-2 py-0.5 text-xs font-semibold", cor)}>{rotulo}</span>}</td>
                       <td className="px-2 py-2">{l.concluido ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800" title={l.concluidoEm ? `em ${new Date(l.concluidoEm).toLocaleString("pt-BR")}` : undefined}>Concluído</span> : <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">Pendente</span>}</td>
                       <td className="px-1 py-2 text-slate-400"><ChevronRight size={16} aria-hidden="true" /></td>
@@ -317,7 +324,7 @@ export default function AbaFolhaPagamento({ pessoas = [], editavel, setAviso }) 
                   <td className="px-2 py-2.5" colSpan={3}>Total da folha</td>
                   <td className="px-2 py-2.5 text-right tabular-nums">{n2(t.salarioMes)}</td>
                   <td colSpan={2} />
-                  {[t.extras, t.totalMinasLab, t.pagarMLab, t.total, t.comEncargos].map((v, i) => <td key={i} className="px-2 py-2.5 text-right tabular-nums">{n2(v)}</td>)}
+                  {[t.extras, t.totalMinasLab, t.pagarMLab, t.total, t.comEncargos, ...(tem13 ? [t.decimoTerceiro] : [])].map((v, i) => <td key={i} className="px-2 py-2.5 text-right tabular-nums">{n2(v)}</td>)}
                   <td />
                   <td className="px-2 py-2.5 text-xs font-semibold">{t.concluidos} de {t.pessoas}</td>
                   <td />
@@ -603,6 +610,7 @@ function JanelaPessoa({ ficha, registro, contexto, competencia, editavel, aoFech
           <Linha rotulo="Total de extras" valor={moeda(l.extras)} forte />
           <Linha rotulo="Total MinasLab" valor={moeda(l.totalMinasLab)} forte />
           <Linha rotulo="Pagar pela M Lab" valor={moeda(l.pagarMLab)} />
+          {l.decimoTerceiro !== null && <Linha rotulo="13º salário (líquido, fora do total)" valor={moeda(l.decimoTerceiro)} />}
           <Linha rotulo="Total" valor={moeda(l.total)} forte />
           <Linha rotulo="Com encargos" valor={moeda(l.comEncargos)} />
           <label className={clsx("mt-3 flex items-center gap-2 rounded-lg border px-2 py-2 text-sm font-medium", f.concluido ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-slate-200 bg-white text-slate-800")}>

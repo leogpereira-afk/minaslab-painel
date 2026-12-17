@@ -34,6 +34,13 @@ export function tipoDeRelatorio(linhas) {
   return null;
 }
 
+/** Relatório do 13º salário ("Tipo: 13° Salário Integral" / "Adiantamento"): fica
+ *  SEPARADO do holerite do mês (Ana, 17/12/2026). */
+export function ehDecimoTerceiro(linhas) {
+  const t = normalizar((linhas || []).slice(0, 8).join(" "));
+  return /tipo\W*13\W*(o\W*)?salario/.test(t);
+}
+
 /** Empresa do cabeçalho: "0423 - M Lab Servicos Ltda" → { codigo: "0423", nome: "M Lab Servicos Ltda" }. */
 export function empresaDoRelatorio(linhas) {
   for (const l of (linhas || []).slice(0, 4)) {
@@ -133,7 +140,7 @@ export function lerRelatorioFolha(linhas) {
       rescisao: p.situacao === "007" || p.eventos.some((e) => /rescis/.test(normalizar(e.descricao))),
     };
   });
-  return { tipo, empresa, competencia, pessoas };
+  return { tipo, empresa, competencia, pessoas, decimoTerceiro: ehDecimoTerceiro(linhas) };
 }
 
 /* ---------------------------------------------------------------- casar com o RH */
