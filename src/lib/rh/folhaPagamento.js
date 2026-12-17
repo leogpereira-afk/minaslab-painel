@@ -200,6 +200,8 @@ export function linhaDaFolha({ ficha, competencia, registro = {}, mes = {}, pont
   // (× 1 quando sem encargos); contrato e pró-labore = o salário pago no mês.
   const comEncargos = arred(ehClt ? salarioMes * (semEncargos ? 1 : FATOR_ENCARGOS_CLT) : salarioPagar);
   const holerite = situacaoHolerite(ficha, holerites, vinculo);
+  // 13º salário: coluna própria, FORA do Total e do Pagar M Lab (Ana, 17/12/2026).
+  const decimoTerceiro = Object.values(registro.decimoTerceiro || {}).reduce((s, h) => (h.liquido === null || h.liquido === undefined ? s : arred((s ?? 0) + h.liquido)), null);
   return {
     pessoaId: ficha.id, nome: ficha.nome, vinculo, paga, salario: arred(salario), liquidoHolerite,
     salarioMes, diasPagar: diasPagar !== null && diasPagar < 30 ? diasPagar : null, diasSugeridos, diasDigitados: diasDigitados !== null, extras: variaveis,
@@ -210,7 +212,7 @@ export function linhaDaFolha({ ficha, competencia, registro = {}, mes = {}, pont
     foraDaFolha: registro.foraDaFolha === true, motivoFora: registro.motivoFora || "",
     // Marcado por quem lança, ao terminar o colaborador no mês (01/12/2026).
     concluido: registro.concluido === true, concluidoEm: registro.concluido === true ? registro.concluidoEm || "" : "",
-    holerite, fgts: arred(Object.values(holerites).reduce((s, h) => s + (h.fgts || 0), 0)),
+    holerite, decimoTerceiro, decimoTerceiroLeitura: Object.values(registro.decimoTerceiro || {}).some((h) => h.confere === false), fgts: arred(Object.values(holerites).reduce((s, h) => s + (h.fgts || 0), 0)),
   };
 }
 
@@ -220,7 +222,7 @@ export function totaisDaFolha(todas = []) {
   const s = (k) => arred(linhas.reduce((n, l) => n + (Number(l[k]) || 0), 0));
   return {
     pessoas: linhas.length, salario: s("salario"), salarioMes: s("salarioMes"), extras: s("extras"), he: s("he"), ajuda: s("ajuda"), comissao: s("comissao"), bonus: s("bonus"), ajustes: s("ajustes"),
-    totalMinasLab: s("totalMinasLab"), pagarMLab: s("pagarMLab"), total: s("total"), comEncargos: s("comEncargos"), fgts: s("fgts"),
+    totalMinasLab: s("totalMinasLab"), pagarMLab: s("pagarMLab"), total: s("total"), comEncargos: s("comEncargos"), fgts: s("fgts"), decimoTerceiro: s("decimoTerceiro"),
     divergencias: linhas.filter((l) => ["divergencia", "leitura"].includes(l.holerite.situacao)).length,
     aguardando: linhas.filter((l) => l.holerite.situacao === "aguardando").length,
     fora: todas.length - linhas.length,
