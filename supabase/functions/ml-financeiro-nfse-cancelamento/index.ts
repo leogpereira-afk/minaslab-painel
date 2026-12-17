@@ -51,6 +51,7 @@ Deno.serve(async req=>{
     const eventoXml=await gunzipB64(resp.eventoXmlGZipB64),ano=new Date().getFullYear(),path=`financeiro/${n.empresa_id}/nfse/${ano}/${chave}-cancelamento.xml`;
     const up=await sb.storage.from(BUCKET).upload(path,enc.encode(eventoXml),{contentType:'application/xml',upsert:true});if(up.error)throw up.error;
     const fin=await sb.rpc('finalizar_nfse_cancelamento',{p_nota_id:n.id,p_motivo_codigo:codigo,p_motivo:motivo,p_evento_path:path,p_evento_dados:{tipoEvento:'101101',resposta:resp},p_cancelada_em:new Date().toISOString()});if(fin.error)throw fin.error;
-    return json({ok:true,numeroNf:n.numero_nf,chaveAcesso:chave,eventoPath:path,...fin.data});
+    /* Gera o PDF com a tarja CANCELADA (17/12/2026); se falhar, dá para gerar pela tela. */let pdfCancelado=false;try{const g=await fetch(`${URL}/functions/v1/ml-financeiro-nfse-danfse`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${KEY}`,apikey:KEY},body:JSON.stringify({id:n.id}),signal:AbortSignal.timeout(25000)});pdfCancelado=g.ok&&!!(await g.json().catch(()=>null))?.ok}catch{}
+    return json({ok:true,numeroNf:n.numero_nf,chaveAcesso:chave,eventoPath:path,pdfCancelado,...fin.data});
   }catch(e){return json({erro:e instanceof Error?e.message:String(e)},500)}
 });
