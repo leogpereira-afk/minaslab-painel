@@ -925,6 +925,20 @@ Deno.serve(async (req) => {
         return resp(data??{ok:true});
       }
 
+      case "estoquePedidoIntegrarPatrimonio": {
+        // Item inspecionado que é máquina/equipamento: a tela cadastra o(s) bem(ns) no
+        // Patrimônio (um por unidade) e aqui o item fica INTEGRADO apontando para eles.
+        if (!podeEditarEstoque("pedido-compra")) return resp({ erro:"Seu acesso lê, mas não edita pedidos.", semPermissao:true },403);
+        if (!podeConsultarColecao("estoque_pedidos")) return resp({ erro:"Você não tem acesso aos pedidos de compra.", semPermissao:true },403);
+        const itemId=String(body.itemId??"").trim(); if(!itemId) return resp({erro:"Item do pedido obrigatório."},400);
+        const bens=Array.isArray(body.bens)?body.bens.map((x)=>String(x??"").trim()).filter(Boolean).slice(0,200):[];
+        if(!bens.length) return resp({erro:"Nenhum bem informado."},400);
+        const {data,error}=await sb.rpc("ml_estoque_pedido_integrar_patrimonio",{p_item_id:itemId,p_bens:bens,p_usuario:usuario||"maquina"});
+        if(error) throw error;
+        await bump("estoque_pedidos"); await bump("estoque_logs_compras");
+        return resp(data??{ok:true});
+      }
+
       case "estoquePedidoStatus": {
         if (!podeEditarEstoque("pedido-compra")) return resp({ erro:"Seu acesso lê, mas não edita pedidos.", semPermissao:true },403);
         const id=String(body.id??"").trim(), status=String(body.status??"").trim();

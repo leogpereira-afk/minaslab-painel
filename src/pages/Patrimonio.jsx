@@ -9,6 +9,7 @@ import {CarregandoModulo, ErroModulo} from '../components/ui.jsx';
 import JanelaFormulario from '../components/JanelaFormulario.jsx';
 import FotosPatrimonio from '../components/FotosPatrimonio.jsx';
 import {FormBem, FormSetor} from '../components/patrimonio/Formularios.jsx';
+import {dadosBem} from '../lib/patrimonioEntrada.js';
 import './patrimonio.css';
 import {getSessao,podeEditar,podeVerSecao} from '../lib/sessao.js';
 
@@ -108,7 +109,7 @@ export default function Patrimonio() {
     setSalvando(true);setMsg(null);
     try {
       const id=f.id||idNovo.current;
-      const dados={...(f.codigo?{codigo:f.codigo}:{}),setorSigla:f.setorSigla,nomeGenerico:f.nomeGenerico.trim(),descricaoTecnica:f.descricaoTecnica.trim(),nf:f.nf.trim(),motivoSemNota:String(f.motivoSemNota||'').trim(),areaLab:String(f.areaLab||'').trim(),volume:String(f.volume||'').trim(),dataFuncionamento:f.dataFuncionamento||'',reqCalibracao:f.reqCalibracao||'',reqQualificacao:f.reqQualificacao||'',reqManutencao:f.reqManutencao||'',reqSoftware:f.reqSoftware||'',periodicidadeCalibracaoMeses:f.reqCalibracao==='sim'&&Number(f.periodicidadeCalibracaoMeses)>0?Math.round(Number(f.periodicidadeCalibracaoMeses)):'',listaOrigem:f.listaOrigem||'',setorOriginal:String(f.setorOriginal||'').trim(),dataRecebimento:f.dataRecebimento||'',condicaoRecebimento:f.condicaoRecebimento||'',statusAprovacao:f.statusAprovacao||'',usoEquipamento:f.usoEquipamento||'',responsavel:String(f.responsavel||'').trim(),dataAquisicao:f.dataAquisicao,valor:paraNumero(f.valor),situacao:f.situacao,observacao:f.observacao.trim()};
+      const dados=dadosBem(f);
       const novo=await salvarBem(id,dados);setBens(novo);setJanela({tipo:'detalhe',bem:{...novo[id],id}});
       setMsg({texto:f.id?'Alterações salvas.':`Bem cadastrado. A etiqueta é ${novo[id]?.codigo||'gerada pelo servidor'}. Você já pode adicionar as fotos.`});
     }catch(e){setMsg({erro:true,texto:e.message});}finally{setSalvando(false);}
