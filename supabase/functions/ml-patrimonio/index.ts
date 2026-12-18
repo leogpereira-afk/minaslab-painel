@@ -1,4 +1,5 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.45.0';
+import {podeExecutar} from '../_shared/patrimonio-acesso.mjs';
 const URL=Deno.env.get('SUPABASE_URL')!;
 const sb=createClient(URL,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false}});
 const CORS={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS'};
@@ -21,14 +22,16 @@ Deno.serve(async req=>{
   let p:any;try{const parte=auth.slice(7).split('.')[1];p=JSON.parse(atob(parte.replace(/-/g,'+').replace(/_/g,'/')));}catch{return out({erro:'Sessão inválida.',semSessao:true},401);}
   if(p.sis!=='minaslab'||!p.sub||!Number.isFinite(p.exp)||p.exp<=Date.now()/1000)return out({erro:'Sessão inválida.',semSessao:true},401);
   const direcao=p.papel==='direcao';
+  let conta:any={papel:'direcao'};
   if(!direcao){
-   const {data:conta,error}=await sb.from('ml_contas').select('ativo,paginas_consulta').eq('usuario',p.sub).maybeSingle();
-   if(error||!conta||conta.ativo!==true)return out({erro:'Não foi possível confirmar sua permissão.',semPermissao:true},403);
-   const paginas=Array.isArray(conta.paginas_consulta)?conta.paginas_consulta:[];
-   if(!paginas.includes('__matriz_v1')||!paginas.some((k:string)=>k==='patrimonio'||k.startsWith('patrimonio/')))return out({erro:'Patrimônio não liberado para sua conta.',semPermissao:true},403);
+   const {data,error}=await sb.from('ml_contas').select('ativo,papel,paginas_consulta').eq('usuario',p.sub).maybeSingle();
+   if(error||!data||data.ativo!==true)return out({erro:'Não foi possível confirmar sua permissão.',semPermissao:true},403);
+   conta=data;
+   if(!podeExecutar(conta,'listar',''))return out({erro:'Patrimônio não liberado para sua conta.',semPermissao:true},403);
   }
   const b=await req.json();const action=String(b.action||'');
-  if(!direcao&&!['listar','foto:resumo','foto:listar'].includes(action))return out({erro:'Esta conta pode consultar patrimônio, mas não alterar.',semPermissao:true},403);
+  // Equipe com Patrimônio liberado cadastra e edita bens e fotos; setores e excluir bem, só a direção.
+  if(!podeExecutar(conta,action,String(b.tipo||'')))return out({erro:'Esta conta pode consultar patrimônio, mas não fazer esta alteração.',semPermissao:true},403);
   if(action==='listar'){
    if(!['bem','setor'].includes(b.tipo))return out({erro:'Tipo inválido.'},400);
    const ls=await linhas(b.tipo);

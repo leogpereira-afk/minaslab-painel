@@ -277,6 +277,7 @@ function ODia({ diaISO, hojeISO, eventos, podeCriar, aoNovo, podeEquipe, aoEquip
 function FormNovo({
   form, setForm, diaISO, direcao, carros, equipamentos, pessoas, ferias,
   usuarios = [], eu = "", salvando, aoSalvar, aoFechar,
+  podeCompromisso = true, podeManutencao = true,
 }) {
   if (!form) return null;
   const setCampo = (campo) => (e) => setForm({ ...form, [campo]: e.target.value });
@@ -311,8 +312,9 @@ function FormNovo({
           <span className="label">O que lançar</span>
           <Segmented
             opcoes={[
-              { valor: "compromisso", rotulo: "Compromisso" },
-              { valor: "manutencao", rotulo: "Manutenção" },
+              // Cada opção segue a página liberada em Acessos (mesma régua do ml-sync).
+              ...(podeCompromisso ? [{ valor: "compromisso", rotulo: "Compromisso" }] : []),
+              ...(podeManutencao ? [{ valor: "manutencao", rotulo: "Manutenção" }] : []),
               // Férias mexem em rh_ferias, coleção da direção — o servidor
               // recusa os demais papéis, e oferecer o que vai dar 403 é pior
               // que não oferecer.
@@ -491,7 +493,12 @@ function FormNovo({
 export default function Calendario() {
   const sessao = getSessao();
   const direcao = ehDirecao(sessao);
-  const editavel = podeEditar(sessao);
+  // "+ Novo" do Calendário: o Calendário em si é só leitura para a equipe, mas
+  // quem tem Compromissos ou Manutenções liberado lança esses itens daqui também
+  // (pedido de 18/12/2026). Férias seguem só da direção.
+  const lancaCompromisso = podeEditar(sessao, "compromissos");
+  const lancaManutencao = podeEditar(sessao, "manutencoes");
+  const editavel = direcao || lancaCompromisso || lancaManutencao;
 
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState(null);
@@ -588,7 +595,7 @@ export default function Calendario() {
     // Apoio do "+ Novo", fora da agenda: alvos da manutenção e, para a direção,
     // o elenco das férias. Se falharem, o mês continua de pé e o formulário diz
     // que não carregou.
-    if (podeEditar(s)) {
+    if (ehDirecao(s) || podeEditar(s, "manutencoes")) {
       listar("carros").then(setCarros).catch(() => setCarros(null));
       listar("equipamentos").then(setEquipamentos).catch(() => setEquipamentos(null));
     }
@@ -868,7 +875,7 @@ export default function Calendario() {
           hojeISO={hojeISO}
           eventos={vm.eventos}
           podeCriar={editavel}
-          aoNovo={() => setFormNovo({ ...VAZIO_NOVO })}
+          aoNovo={() => setFormNovo({ ...VAZIO_NOVO, oQue: direcao || lancaCompromisso ? "compromisso" : "manutencao" })}
           podeEquipe={!!agenda?.podeCriar}
           aoEquipe={() => setFormEquipe({})}
           aoAbrirEquipe={setVerEquipe}
@@ -904,6 +911,8 @@ export default function Calendario() {
           eu={agendaUsers.eu}
           diaISO={diaVisto}
           direcao={direcao}
+          podeCompromisso={direcao || lancaCompromisso}
+          podeManutencao={direcao || lancaManutencao}
           carros={carros}
           equipamentos={equipamentos}
           pessoas={pessoas}

@@ -14,7 +14,7 @@ import { contaEditar, contaPaginas, contasPadraoLer, contasPadraoNome } from "..
 import { getSessao } from "../lib/sessao.js";
 import Avatar from "../components/tarefas/Avatar.jsx";
 import FotoConta from "../components/acessos/FotoConta.jsx";
-import { GRUPOS_PERMISSOES, PAGINAS_COM_ACESSO_PROPRIO, PAGINAS_DE_TODOS, PAGINAS_SO_DIRECAO, PERMISSOES_DISPONIVEIS, SUBPAGINAS_INDEPENDENTES, SUBPAGINAS_PERMISSOES } from "../lib/catalogoPermissoes.js";
+import { GRUPOS_PERMISSOES, PAGINAS_COM_ACESSO_PROPRIO, PAGINAS_DE_TODOS, PAGINAS_SO_DIRECAO, PERMISSOES_DISPONIVEIS, SUBPAGINAS_INDEPENDENTES, SUBPAGINAS_PERMISSOES, AVISOS_PAGINAS } from "../lib/catalogoPermissoes.js";
 import { dataLonga } from "../lib/format.js";
 import {
   PageTitle, Card, Empty, CarregandoModulo, ErroModulo, Aviso, Modal,
@@ -57,7 +57,9 @@ function MatrizPaginas({ paginas = [], onChange, direcao = false }) {
     const restantes = paginas.filter(p => p !== id && !p.startsWith(`${id}/`));
     onChange([...new Set([...restantes, ...herdadas.filter(p => p !== chave), ...(marcado ? [chave] : [])])]);
   };
-  return <div className="grid max-h-[55vh] gap-5 overflow-y-auto rounded-xl border border-slate-200 p-4 sm:grid-cols-2 lg:grid-cols-3">
+  return <div className="space-y-2">
+  {!direcao && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Marcar a página dá acesso a ela. Para cadastrar e editar, o papel precisa ser <strong>Equipe</strong>: com <strong>Leitura</strong>, a pessoa só consulta. O que cada página libera aparece embaixo dela.</p>}
+  <div className="grid max-h-[55vh] gap-5 overflow-y-auto rounded-xl border border-slate-200 p-4 sm:grid-cols-2 lg:grid-cols-3">
     {GRUPOS_PERMISSOES.map(grupo => <section key={grupo.titulo}>
       <h3 className="mb-2 font-semibold text-slate-900">{grupo.titulo}</h3>
       <div className="space-y-2">{grupo.paginas.map(([id, rotulo]) => {
@@ -77,7 +79,7 @@ function MatrizPaginas({ paginas = [], onChange, direcao = false }) {
         return <div key={id}>
           <label className={`flex items-start gap-2 text-sm ${disponivel ? "text-slate-700" : "text-slate-400"}`} title={disponivel ? "" : "Acesso individual ainda não disponível nesta página"}>
             <input type="checkbox" className="mt-1 accent-blue-600" checked={direcao || paginas.includes(id) || (!independente && !!(SUBPAGINAS_PERMISSOES[id]?.length && SUBPAGINAS_PERMISSOES[id].every(([s]) => paginas.includes(`${id}/${s}`))))} disabled={direcao || !disponivel} onChange={e => alternarPagina(id, e.target.checked)}/>
-            <span>{rotulo}{id === "crm" && <small className="block text-xs text-slate-500">Exibe o atalho. O acesso ao CRM depende do login e das permissões no próprio CRM.</small>}{id === "lims" && <small className="block text-xs text-slate-500">O LIMS inteiro (todos os menus dele).</small>}{id === "rh" && <small className="block text-xs text-slate-500">Inclui fichas com salário, documentos, férias, exames e o ponto da equipe.</small>}{id === "folha-pagamento" && <small className="block text-xs text-slate-500">Aba do RH com líquidos, extras e comissões. Marca o RH junto.</small>}{id === "financas/recibos" && <small className="block text-xs text-slate-500">Vê as fichas do RH (com salário) e as comissões, para montar os recibos.</small>}{id === "financas/conferencia" && <small className="block text-xs text-slate-500">Inclui o botão que sincroniza tudo com a Omie (receber, pagar, notas e extrato).</small>}{id === "financas/visao-geral" && <small className="block text-xs text-slate-500">Mostra os totais de receber, pagar, notas e bancos.</small>}{id === "ponto" && <small className="block text-xs text-slate-500">Ponto de toda a equipe: conferência, ajustes, faltas e folha mensal. Vê as fichas (com salário, usado no desconto de faltas), sem poder alterá-las.</small>}{!disponivel && <small className="block text-xs">Permissão individual em preparação</small>}</span>
+            <span>{rotulo}{id === "crm" && <small className="block text-xs text-slate-500">Exibe o atalho. O acesso ao CRM depende do login e das permissões no próprio CRM.</small>}{id === "lims" && <small className="block text-xs text-slate-500">O LIMS inteiro (todos os menus dele).</small>}{id === "rh" && <small className="block text-xs text-slate-500">Inclui fichas com salário, documentos, férias, exames e o ponto da equipe.</small>}{id === "folha-pagamento" && <small className="block text-xs text-slate-500">Aba do RH com líquidos, extras e comissões. Marca o RH junto.</small>}{id === "financas/recibos" && <small className="block text-xs text-slate-500">Vê as fichas do RH (com salário) e as comissões, para montar os recibos.</small>}{id === "financas/conferencia" && <small className="block text-xs text-slate-500">Inclui o botão que sincroniza tudo com a Omie (receber, pagar, notas e extrato).</small>}{id === "financas/visao-geral" && <small className="block text-xs text-slate-500">Mostra os totais de receber, pagar, notas e bancos.</small>}{AVISOS_PAGINAS[id] && <small className="block text-xs text-slate-500">{AVISOS_PAGINAS[id]}</small>}{id === "ponto" && <small className="block text-xs text-slate-500">Ponto de toda a equipe: conferência, ajustes, faltas e folha mensal. Vê as fichas (com salário, usado no desconto de faltas), sem poder alterá-las.</small>}{!disponivel && <small className="block text-xs">Permissão individual em preparação</small>}</span>
           </label>
           {SUBPAGINAS_PERMISSOES[id] && <div className="ml-3 mt-1 space-y-1 border-l border-slate-200 pl-3">
             {SUBPAGINAS_PERMISSOES[id].map(([secao, nome]) => <label key={secao} className="flex items-center gap-2 text-xs text-slate-500" title={PERMISSOES_DISPONIVEIS.has(`${id}/${secao}`) ? `Liberar somente ${nome}` : "Seleção individual ainda exige proteção dos dados desta aba no servidor"}>
@@ -89,6 +91,7 @@ function MatrizPaginas({ paginas = [], onChange, direcao = false }) {
         </div>;
       })}</div>
     </section>)}
+  </div>
   </div>;
 }
 
