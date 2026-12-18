@@ -257,6 +257,7 @@ const COLECOES_ESTOQUE: Record<string, string[]> = {
   estoque_regras_documentos_fornecedor: ["fornecedores", "configuracoes"],
   estoque_documentos_fornecedor: ["fornecedores"],
   estoque_logs_compras: ["pedido-compra"],
+  estoque_devolucoes: ["pedido-compra", "relatorios"],
   estoque_historico_produto_base: ["cadastro-insumo"],
   estoque_config: ["configuracoes"],
 };
@@ -270,7 +271,7 @@ const COLECAO_PAGINA: Record<string, string> = {
   compromissos: "compromissos", licitacoes: "licitacoes",
   manutencoes: "manutencoes", equipamentos: "manutencoes", carros: "manutencoes",
   compras: "compras", produtos: "compras", estoque_mov: "compras", ordens: "compras",
-  estoque_produtos_base: "gestao-estoque", estoque_lotes: "gestao-estoque", estoque_movimentos: "gestao-estoque", estoque_fornecedores: "gestao-estoque", estoque_pedidos: "gestao-estoque", estoque_inspecoes: "gestao-estoque", estoque_avaliacoes_fornecedor: "gestao-estoque", estoque_fapes: "gestao-estoque", estoque_tipos_documentos_fornecedor: "gestao-estoque", estoque_regras_documentos_fornecedor: "gestao-estoque", estoque_documentos_fornecedor: "gestao-estoque", estoque_logs_compras: "gestao-estoque", estoque_historico_produto_base: "gestao-estoque", estoque_config: "gestao-estoque",
+  estoque_produtos_base: "gestao-estoque", estoque_lotes: "gestao-estoque", estoque_movimentos: "gestao-estoque", estoque_fornecedores: "gestao-estoque", estoque_pedidos: "gestao-estoque", estoque_inspecoes: "gestao-estoque", estoque_avaliacoes_fornecedor: "gestao-estoque", estoque_fapes: "gestao-estoque", estoque_tipos_documentos_fornecedor: "gestao-estoque", estoque_regras_documentos_fornecedor: "gestao-estoque", estoque_documentos_fornecedor: "gestao-estoque", estoque_logs_compras: "gestao-estoque", estoque_devolucoes: "gestao-estoque", estoque_historico_produto_base: "gestao-estoque", estoque_config: "gestao-estoque",
   mkt: "marketing", drive_atalhos: "google-drive",
 };
 
@@ -948,6 +949,53 @@ Deno.serve(async (req) => {
       // Cancelar PARTE da quantidade de um item (ex.: pediu 4, cancela 2 e segue
       // com 2). Desfazer o último parcial e reativar item cancelado: o
       // engano se conserta pela tela, com motivo, e tudo fica no log do pedido.
+      // Devolução / troca ao fornecedor (DEV NNN/AAAA, formulário FM-LAB-119): produto que já
+      // entrou no estoque e deu defeito. O lote sai do estoque; a troca vira item novo do
+      // pedido (inspeção e entrada de sempre). Opcional: NC de origem Fornecedor na Qualidade.
+      case "estoqueDevolucaoRegistrar":
+      case "estoqueDevolucaoReceberTroca":
+      case "estoqueDevolucaoEncerrar":
+      case "estoqueDevolucaoDesfazer": {
+        if (!podeEditarEstoque("pedido-compra")) return resp({ erro:"Seu acesso lê, mas não edita pedidos.", semPermissao:true },403);
+        if (!podeConsultarColecao("estoque_pedidos")) return resp({ erro:"Você não tem acesso aos pedidos de compra.", semPermissao:true },403);
+        const quem=usuario||"maquina";
+        let r;
+        if (action==="estoqueDevolucaoRegistrar") {
+          const qtd=Number(String(body.quantidade??"").replace(",","."));
+          if(!Number.isFinite(qtd)||qtd<=0) return resp({erro:"Informe a quantidade devolvida."},400);
+          const d=(body.dados&&typeof body.dados==="object"?body.dados:{}) as Record<string,unknown>;
+          const ev=Array.isArray(d.evidencias)?d.evidencias.slice(0,20).map((e)=>{const o=(e||{}) as Record<string,unknown>;return {nome:String(o.nome??"").slice(0,200),url:String(o.url??"").slice(0,500)}}).filter((e)=>/^https:\/\/(drive|docs)\.google\.com\//.test(e.url)):[];
+          const limpo:Record<string,unknown>={evidencias:ev};
+          for(const k of ["tipoProblema","descricao","constatadoEm","constatadoPor","osAfetada","pedido","contatoFornecedor","protocolo","nfDevolucao"]) limpo[k]=String(d[k]??"").slice(0,k==="descricao"?3000:200);
+          r=await sb.rpc("ml_estoque_devolucao_registrar",{p_item_id:String(body.itemId??""),p_lote_id:String(body.loteId??""),p_quantidade:qtd,p_dados:limpo,p_usuario:quem});
+          if(!r.error&&body.abrirNc===true){
+            const dev=(r.data as Record<string,unknown>)?.devolucao as Record<string,unknown>;
+            try{
+              const ano=new Date().getFullYear();
+              const {data:cods}=await sb.from("qualidade_nc").select("codigo").like("codigo",`NC ${ano}-%`);
+              const max=Math.max(0,...((cods??[]) as {codigo:string}[]).map((x)=>Number(x.codigo.split("-")[1])||0));
+              const codigo=`NC ${ano}-${String(max+1).padStart(2,"0")}`;
+              const hoje=hojeBR(); const prazo=new Date(`${hoje}T12:00:00Z`); prazo.setUTCMonth(prazo.getUTCMonth()+1);
+              const descricao=[`Devolução ${dev.codigo} ao fornecedor ${dev.fornecedor} — pedido ${dev.pedidoCodigo}, item ${dev.itemId}.`,`Produto: ${dev.produto}${dev.especificacao?` (${dev.especificacao})`:""}, lote ${dev.lote||"—"}, entrada ${dev.loteId}; devolvido ${dev.quantidade} ${dev.unidade||""}.`,`Problema: ${dev.tipoProblema}. ${dev.descricao}`,dev.osAfetada?`Análise/O.S. afetada: ${dev.osAfetada}.`:""].filter(Boolean).join("\n\n").slice(0,4000);
+              const {data:nc,error:ne}=await sb.from("qualidade_nc").insert({codigo,titulo:`Fornecedor ${dev.fornecedor}: ${String(dev.produto)} — ${String(dev.tipoProblema)}`.slice(0,200),origem:"FORNECEDOR",etapa:"ABERTA",descricao,responsavel:quem,prazo:prazo.toISOString().slice(0,10),trabalho_afetado:!!dev.osAfetada,ref_tipo:"fornecedor",ref_id:null,registrada_por:quem,atualizado_por:quem}).select("id,codigo").single();
+              if(ne) throw ne;
+              await sb.rpc("ml_estoque_devolucao_nc",{p_dev_id:String(dev.id),p_nc_id:String(nc.id),p_nc_codigo:String(nc.codigo),p_usuario:quem});
+              (r.data as Record<string,unknown>).nc=nc;
+            }catch(e){ (r.data as Record<string,unknown>).erroNc=String((e as Error)?.message||e); }
+          }
+        } else if (action==="estoqueDevolucaoReceberTroca") {
+          const kits=Number(String(body.kits??"").replace(",","."));
+          r=await sb.rpc("ml_estoque_devolucao_receber_troca",{p_dev_id:String(body.id??""),p_kits:kits,p_usuario:quem});
+        } else if (action==="estoqueDevolucaoEncerrar") {
+          r=await sb.rpc("ml_estoque_devolucao_encerrar",{p_dev_id:String(body.id??""),p_resultado:String(body.resultado??""),p_usuario:quem});
+        } else {
+          r=await sb.rpc("ml_estoque_devolucao_desfazer",{p_dev_id:String(body.id??""),p_motivo:String(body.motivo??""),p_usuario:quem});
+        }
+        if(r.error) return resp({erro:String(r.error.message||"Não foi possível concluir.")},409);
+        for (const c of ["estoque_devolucoes","estoque_pedidos","estoque_lotes","estoque_movimentos","estoque_logs_compras"]) await bump(c);
+        return resp(r.data??{ok:true});
+      }
+
       case "estoquePedidoCancelarParcial":
       case "estoquePedidoDesfazerParcial":
       case "estoquePedidoReativar": {

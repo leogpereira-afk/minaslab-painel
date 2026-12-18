@@ -373,3 +373,10 @@ export const comprasSituacao = (ids, status, motivo = "") => chamar("comprasSitu
   esquecerColecao("compras");
   return r;
 });
+
+// Devolução / troca ao fornecedor (Gestão de Estoque › Pedido de compra).
+const acaoDevolucao = (acao, dados) => chamar(acao, dados).then((r) => { if (!r?.ok) throw new Error("O servidor não confirmou a devolução."); for (const c of ["estoque_devolucoes", "estoque_pedidos", "estoque_lotes", "estoque_movimentos", "estoque_logs_compras"]) esquecerColecao(c); return r; });
+export const estoqueDevolucaoRegistrar = (itemId, loteId, quantidade, dados, abrirNc) => acaoDevolucao("estoqueDevolucaoRegistrar", { itemId, loteId, quantidade, dados, abrirNc });
+export const estoqueDevolucaoReceberTroca = (id, kits) => acaoDevolucao("estoqueDevolucaoReceberTroca", { id, kits });
+export const estoqueDevolucaoEncerrar = (id, resultado) => acaoDevolucao("estoqueDevolucaoEncerrar", { id, resultado });
+export const estoqueDevolucaoDesfazer = (id, motivo) => acaoDevolucao("estoqueDevolucaoDesfazer", { id, motivo });
