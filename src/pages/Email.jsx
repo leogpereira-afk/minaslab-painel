@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clsx } from "clsx";
 import {
   Archive, ArrowLeft, Bold, ChevronDown, ChevronLeft, ChevronRight, Columns2, Download, FileText, Folder, Folders, Forward, Inbox, Italic, Link2, List, Loader2, Mail,
-  MailOpen, MoreHorizontal, Paperclip, Pencil, Plus, RefreshCw, Reply, ReplyAll, Rows3, Search, Send, Settings2, ShieldAlert, Star, Trash2, Underline, X,
+  MailOpen, MoreHorizontal, Paperclip, Pencil, Plus, Printer, RefreshCw, Reply, ReplyAll, Rows3, Search, Send, Settings2, ShieldAlert, Star, Trash2, Underline, X,
 } from "lucide-react";
 import { Aviso, CarregandoModulo, ErroModulo, Modal } from "../components/ui.jsx";
 import {
@@ -16,6 +16,7 @@ import { assinaturaHtml, citacaoHtml } from "../lib/emailAssinatura.js";
 import { emailMudou } from "../lib/emailContador.js";
 import { arvoreDePastas, pastasVisiveis, ancestrais } from "../lib/emailPastas.js";
 import { tipoPrevia, mimeDaPrevia, lerXlsx, lerDocx, textoDe } from "../lib/anexoPrevia.js";
+import { abrirJanelaImpressao, imprimirConversaEmail } from "../lib/impressao/conversaEmail.js";
 import { assuntoBase, assuntoResposta, lerEnderecos } from "../../supabase/functions/_shared/email-texto.mjs";
 
 const BASE = import.meta.env.BASE_URL || "/";
@@ -530,7 +531,7 @@ export default function Email() {
           {!sel && <div className="grid flex-1 place-items-center p-8 text-center text-sm text-slate-400"><div><MailOpen size={40} className="mx-auto mb-2 opacity-40" aria-hidden="true" />Escolha uma mensagem para ler.</div></div>}
           {sel && carregandoMsg && <div className="grid flex-1 place-items-center text-sm text-slate-500"><Loader2 className="animate-spin" aria-label="Abrindo a mensagem" /></div>}
           {sel && aberta && (
-            <Leitura key={`${pastaId}|${aberta.uid}`} m={aberta} contaId={conta.id} pastaId={pastaId} emLinha={emLinha} pasta={pasta} pastasMover={pastasMover} ocupado={ocupado} temArquivo={pastas.some((p) => p.tipo === "arquivo")} temSpam={pastas.some((p) => p.tipo === "spam")}
+            <Leitura key={`${pastaId}|${aberta.uid}`} m={aberta} contaId={conta.id} caixa={conta.email} impressoPor={ini?.nome} pastaId={pastaId} emLinha={emLinha} pasta={pasta} pastasMover={pastasMover} ocupado={ocupado} temArquivo={pastas.some((p) => p.tipo === "arquivo")} temSpam={pastas.some((p) => p.tipo === "spam")}
               aoVoltar={() => { setSel(null); setAberta(null); }}
               aoResponder={(modo, base = aberta, pastaDaBase = pastaId) => novaEscrita(modo, base, pastaDaBase)}
               aoAgir={(tipo, destino) => agir([aberta.uid], tipo, destino)}
@@ -768,7 +769,7 @@ function CorpoMensagem({ html }) {
 // Leitura em conversa (como no webmail): as mensagens com o mesmo assunto (sem Re:/Enc:) — da
 // pasta aberta, da Caixa de entrada e de Enviados — em cartões, da mais antiga para a mais nova.
 // A que foi clicada já vem aberta; as outras mostram só quem, quando e uma prévia, e abrem no clique.
-function Leitura({ m, contaId, pastaId, emLinha, pasta, pastasMover, ocupado, temArquivo, temSpam, aoVoltar, aoResponder, aoAgir, aoBaixar, aoVer }) {
+function Leitura({ m, contaId, caixa, impressoPor, pastaId, emLinha, pasta, pastasMover, ocupado, temArquivo, temSpam, aoVoltar, aoResponder, aoAgir, aoBaixar, aoVer }) {
   const chaveDe = (x) => `${x.pasta}|${x.uid}`;
   const minha = chaveDe({ pasta: pastaId, uid: m.uid });
   const [conversa, setConversa] = useState(null);
@@ -820,6 +821,26 @@ function Leitura({ m, contaId, pastaId, emLinha, pasta, pastasMover, ocupado, te
     aoResponder(modo, c, ultima.pasta);
   }
 
+  // Imprimir / PDF: a conversa inteira (ou só uma mensagem), na folha da casa.
+  const [imprimindo, setImprimindo] = useState(false);
+  async function imprimir(sohEsta = null) {
+    let w;
+    try { w = abrirJanelaImpressao(); } catch (e) { setErro(e.message); return; }
+    setImprimindo(true); setErro("");
+    try {
+      const alvo = sohEsta ? [sohEsta] : itens;
+      const mensagens = [];
+      for (const x of alvo) {
+        const k = chaveDe(x);
+        let c = k === minha ? m : corpos[k];
+        if (!c) { c = await abrirEmail(contaId, x.pasta, x.uid); setCorpos((cs) => ({ ...cs, [k]: c })); }
+        mensagens.push(c);
+      }
+      imprimirConversaEmail(w, { assunto: assuntoBase(m.assunto) || m.assunto, mensagens, caixa, impressoPor });
+    } catch (e) { try { w.close(); } catch { /* já fechada */ } setErro(`Não consegui preparar a impressão: ${e.message}`); }
+    finally { setImprimindo(false); }
+  }
+
   const varias = itens.length > 1;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -830,6 +851,7 @@ function Leitura({ m, contaId, pastaId, emLinha, pasta, pastasMover, ocupado, te
         <button type="button" className="btn-outline h-9 px-3 text-sm" onClick={() => responderUltima("encaminhar")}><Forward size={15} aria-hidden="true" /> <span className="hidden sm:inline">Encaminhar</span></button>
         <div className="ml-auto flex items-center gap-1">
           <BotaoIcone titulo={m.estrela ? "Tirar estrela" : "Pôr estrela"} icone={Star} onClick={() => aoAgir(m.estrela ? "semEstrela" : "estrela")} desativado={ocupado} />
+          <BotaoIcone titulo={varias ? "Imprimir / PDF da conversa inteira" : "Imprimir / PDF"} icone={Printer} girando={false} onClick={() => imprimir()} desativado={imprimindo || conversa === null} />
           <BotaoIcone titulo="Marcar como não lida" icone={Mail} onClick={() => aoAgir("naoLido")} desativado={ocupado} />
           <SeletorMover pastas={pastasMover} aoEscolher={(d) => aoAgir("mover", d)} desativado={ocupado} />
           {temArquivo && pasta?.tipo !== "arquivo" && <BotaoIcone titulo="Arquivar" icone={Archive} onClick={() => aoAgir("arquivar")} desativado={ocupado} />}
@@ -854,7 +876,8 @@ function Leitura({ m, contaId, pastaId, emLinha, pasta, pastasMover, ocupado, te
                   {aberto && c ? (
                     <div className="px-4 pb-3 pt-3">
                       <CorpoCompleto m={c} aoRecolher={() => alternar(x)} aoBaixar={(a) => aoBaixar(a, { pasta: x.pasta, uid: x.uid })} aoVer={(a) => aoVer(a, { pasta: x.pasta, uid: x.uid })}
-                        aoResponder={(modo) => (k === minha ? aoResponder(modo) : aoResponder(modo, c, x.pasta))} />
+                        aoResponder={(modo) => (k === minha ? aoResponder(modo) : aoResponder(modo, c, x.pasta))}
+                        aoImprimir={() => imprimir(x)} />
                     </div>
                   ) : (
                     <button type="button" onClick={() => alternar(x)} className="block w-full px-4 py-3 text-left" aria-expanded={aberto}>
@@ -994,7 +1017,7 @@ function PaginasPdf({ bytes }) {
 }
 
 // Uma mensagem por inteiro: quem mandou, para quem, quando, corpo e anexos.
-function CorpoCompleto({ m, aoBaixar, aoVer, aoRecolher, aoResponder }) {
+function CorpoCompleto({ m, aoBaixar, aoVer, aoRecolher, aoResponder, aoImprimir }) {
   const [baixando, setBaixando] = useState(null);
   const [detalhes, setDetalhes] = useState(false);
   const data = m.data ? new Date(m.data).toLocaleString("pt-BR", { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
@@ -1051,6 +1074,7 @@ function CorpoCompleto({ m, aoBaixar, aoVer, aoRecolher, aoResponder }) {
           <button type="button" className="btn-outline h-8 px-3 text-xs" onClick={() => aoResponder("responder")}><Reply size={14} aria-hidden="true" /> Responder</button>
           <button type="button" className="btn-outline h-8 px-3 text-xs" onClick={() => aoResponder("responderTodos")}><ReplyAll size={14} aria-hidden="true" /> Responder a todos</button>
           <button type="button" className="btn-outline h-8 px-3 text-xs" onClick={() => aoResponder("encaminhar")}><Forward size={14} aria-hidden="true" /> Encaminhar</button>
+          {aoImprimir && <button type="button" className="btn-outline h-8 px-3 text-xs" onClick={aoImprimir} title="Imprimir ou salvar em PDF só esta mensagem"><Printer size={14} aria-hidden="true" /> Imprimir</button>}
         </div>
       )}
     </>
