@@ -65,3 +65,21 @@ export const PERMISSOES_DISPONIVEIS = new Set([
   // exige o RH) e o Ponto. O ml-sync e o ml-ponto conferem ao vivo.
   "rh", "folha-pagamento", "ponto",
 ]);
+
+// O que cada página libera de fato, mostrado embaixo dela em Acessos (pedido de
+// 18/12/2026). Vale para o papel Equipe; o papel Leitura só consulta. Ao mudar
+// uma regra no servidor, atualize o texto aqui.
+export const AVISOS_PAGINAS = {
+  inicio: "Só consulta: o resumo do dia.",
+  calendario: "Vê a agenda. O \"+ Novo\" lança compromisso ou manutenção só se Compromissos ou Manutenções também estiverem marcados. Férias: só a direção.",
+  compromissos: "Cria e edita compromissos.",
+  "gestao-estoque": "Edita nas abas marcadas.",
+  patrimonio: "A aba Inventário cadastra e edita bens e fotos. Setores e excluir bem: só a direção.",
+  manutencoes: "Cria e edita manutenções, carros, equipamentos e anexos.",
+  laboratorio: "Edita nas abas marcadas. Definir setores e importar planilha: só a direção. Na Microbiologia, quem lança e aprova vem dos papéis definidos pela direção dentro do módulo.",
+  licitacoes: "Cria e edita licitações.",
+  marketing: "Cria e edita as ações de marketing.",
+  "curva-abc": "Consulta as curvas. A aba Clientes também cria e edita grupos de clientes.",
+  "google-drive": "Abre e organiza os atalhos do Drive.",
+  senhas: "Vê, cadastra e altera as senhas compartilhadas com a pessoa ou o setor dela. Permissões, setores, importação, versões anteriores e excluir: só a direção.",
+};
