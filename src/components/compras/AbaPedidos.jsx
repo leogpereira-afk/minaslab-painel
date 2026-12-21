@@ -403,6 +403,9 @@ export default function AbaPedidos({
   const [filtro, setFiltro] = useState(() => {
     try { return localStorage.getItem(K_FILTRO) === "todas" ? "todas" : "abertas"; } catch { return "abertas"; }
   });
+  // Categoria (EPI, papelaria…): vale junto com o Em aberto/Todas e com os
+  // cartões do topo. "" = todas as categorias.
+  const [categoria, setCategoria] = useState("");
   const [marcados, setMarcados] = useState(() => new Set());
   const [recusando, setRecusando] = useState(false);
   const [aprovando, setAprovando] = useState(null); // ids
@@ -430,7 +433,8 @@ export default function AbaPedidos({
     };
   }, [pedidos, produtos, ordens]);
 
-  const lista = vm.todos.filter((c) => {
+  const catDe = (c) => (Object.prototype.hasOwnProperty.call(CATEGORIAS_SOLICITACAO, c.categoria) ? c.categoria : "outros");
+  const porSituacao = vm.todos.filter((c) => {
     if (recorte === "novas") return c.status === "solicitada";
     if (recorte === "aprovadas") return c.status === "aprovada";
     if (recorte === "alta") return c.urgencia === "alta" && !FINAL.has(c.status);
@@ -438,6 +442,9 @@ export default function AbaPedidos({
     if (recorte === "comprada") return c.status === "comprada";
     return filtro === "todas" || !FINAL.has(c.status);
   });
+  // Quantos itens cada categoria tem com o filtro de situação atual (para o seletor).
+  const contaCategoria = porSituacao.reduce((m, c) => { const k = catDe(c); m[k] = (m[k] || 0) + 1; return m; }, {});
+  const lista = categoria ? porSituacao.filter((c) => catDe(c) === categoria) : porSituacao;
   const grupos = agruparPorCategoria(lista);
   // Marcado que saiu da tela (filtro, recarga, outra pessoa mudou) não conta.
   const idsVisiveis = new Set(lista.filter((c) => !FINAL.has(c.status)).map((c) => c.id));
@@ -466,7 +473,7 @@ export default function AbaPedidos({
   const exportar = () =>
     aoExportar({
       nome: "pedidos-de-compra",
-      titulo: `Pedidos de compra${recorte ? "" : filtro === "abertas" ? " — em aberto" : ""}`,
+      titulo: `Pedidos de compra${categoria ? ` — ${rotuloCategoria(categoria)}` : ""}${recorte ? "" : filtro === "abertas" ? " — em aberto" : ""}`,
       colunas: [
         { chave: "categoria", rotulo: "Categoria", tipo: "texto" },
         { chave: "item", rotulo: "Produto", tipo: "texto" },
@@ -534,6 +541,13 @@ export default function AbaPedidos({
               <option value="abertas">Em aberto</option>
               <option value="todas">Todas</option>
             </select>
+            <label className="sr-only" htmlFor="ped-categoria">Categoria</label>
+            <select id="ped-categoria" className="select min-h-11 w-auto" value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+              <option value="">Todas as categorias</option>
+              {Object.entries(CATEGORIAS_SOLICITACAO).map(([v, r]) => (
+                <option key={v} value={v}>{r} ({contaCategoria[v] || 0})</option>
+              ))}
+            </select>
             <button type="button" className="btn-outline min-h-11" onClick={() => setImprimindo(true)}>
               <Printer size={16} strokeWidth={2.2} /> Imprimir lista
             </button>
@@ -559,8 +573,17 @@ export default function AbaPedidos({
           </div>
         )}
 
+        {categoria && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-200 bg-brand-50 p-3">
+            <p role="status" className="text-sm text-brand-800">Mostrando só a categoria {rotuloCategoria(categoria)}.</p>
+            <button type="button" className="btn-outline min-h-11" onClick={() => setCategoria("")}>Ver todas as categorias</button>
+          </div>
+        )}
+
         {grupos.length === 0 && (
-          <Empty>{recorte || filtro === "abertas" ? "Nada em aberto por aqui. 🎉" : "Nenhum pedido de compra ainda."}</Empty>
+          <Empty>{categoria
+            ? `Nenhum pedido de ${rotuloCategoria(categoria)} ${recorte ? "neste filtro" : filtro === "abertas" ? "em aberto" : "ainda"}.`
+            : recorte || filtro === "abertas" ? "Nada em aberto por aqui. 🎉" : "Nenhum pedido de compra ainda."}</Empty>
         )}
 
         <div className="space-y-5">
@@ -608,7 +631,7 @@ export default function AbaPedidos({
       })()}
 
       {imprimindo && (
-        <ModalImprimir vm={vm} lista={lista} recorteAtivo={!!recorte} aoFechar={() => setImprimindo(false)}
+        <ModalImprimir vm={vm} lista={lista} recorteAtivo={!!recorte || !!categoria} aoFechar={() => setImprimindo(false)}
           aoImprimir={(itens, rotulo) => {
             try {
               imprimirListaCompras({ pedidos: itens, titulo: "Lista de compras", subtitulo: rotulo, impressoPor: getSessao()?.nome || "" });
