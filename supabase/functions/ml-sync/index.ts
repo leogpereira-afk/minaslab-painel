@@ -466,6 +466,9 @@ Deno.serve(async (req) => {
       // Finanças liberáveis por pessoa (Ana, 06/11/2026). A tela Recibos de comissão
       // lista comissões e pessoas: "financas/recibos" só LÊ essas duas (ver ESCRITA abaixo).
       fin_recibos: ["financas/recibos"], fin_aplicacao_saldos: ["financas/aplicacoes"],
+      // Grupos de clientes da Curva ABC (18/12/2026): quem tem Curva ABC (ou a aba
+      // Clientes) lê; com papel "equipe", também cria e edita (ver podeGravarColecaoRH).
+      fin_grupos: ["curva-abc", "curva-abc/clientes"],
     };
     // A Folha de Pagamento é aba do RH: sem "rh" ela não vale (a tela marca as duas juntas).
     const temPagina = (p: string) => permissoes.includes(p) && (p !== "folha-pagamento" || permissoes.includes("rh"));

@@ -210,7 +210,11 @@ function SemFaturamento({ motivo }) {
 
 export default function CurvaAbc() {
   const sessao = getSessao();
-  const editavel = podeEditar(sessao);
+  // Agrupar clientes (fin_grupos): direção ou equipe com Curva ABC / aba Clientes
+  // liberada em Acessos. Mesma régua do ml-sync (COLECOES_RH_PAGINAS.fin_grupos).
+  const paginasAbc = sessao?.paginas_consulta || [];
+  const editavel = podeEditar(sessao) || (sessao?.papel === "equipe" && paginasAbc.includes("__matriz_v1") &&
+    (paginasAbc.includes("curva-abc") || paginasAbc.includes("curva-abc/clientes")));
   const abasPermitidas = ABAS.filter(item => podeVerSecao("curva-abc", item.valor, sessao));
 
   const [dados, setDados] = useState(null); // { vendas, clientes, receber, recusadas }
